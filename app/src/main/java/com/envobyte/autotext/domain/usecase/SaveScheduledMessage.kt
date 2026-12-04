@@ -40,6 +40,7 @@ class SaveScheduledMessage(
             askBeforeSend = draft.askBeforeSend,
             createdAt = existing?.createdAt ?: now,
             lastSentAt = existing?.lastSentAt,
+            sourceEventKey = draft.sourceEventKey ?: existing?.sourceEventKey,
         )
         val id = repository.upsert(message)
         scheduler.schedule(id, fireAt)

@@ -179,4 +179,55 @@
     <string name="alarm_action_reject">Reject</string>
     <string name="alarm_unlock_cancelled">Unlock cancelled. Tap Send to unlock and send, or Snooze / Reject.</string>
     <string name="alarm_loading">Loading scheduled message…</string>
+
+    <!-- Calendar & Important Dates -->
+    <string name="home_tab_calendar">Calendar</string>
+    <string name="notif_channel_calendar_name">Birthday &amp; anniversary reminders</string>
+    <string name="notif_channel_calendar_desc">Reminders ahead of upcoming birthdays and anniversaries without a scheduled message</string>
+    <string name="notif_calendar_today_title">%1$s’s %2$s is today</string>
+    <string name="notif_calendar_upcoming_title">%1$s’s %2$s in %3$d days</string>
+    <string name="notif_calendar_body">Tap to schedule an automatic message.</string>
+    <string name="occasion_birthday">Birthday</string>
+    <string name="occasion_anniversary">Anniversary</string>
+    <string name="occasion_special_date">Special Date</string>
+    <string name="calendar_connect_title">Never miss important dates</string>
+    <string name="calendar_connect_body">Auto-Text reads birthdays and anniversaries from your device Contacts and Calendar completely offline so you can schedule wishes in one tap.</string>
+    <string name="calendar_connect_both">Connect Contacts &amp; Calendar</string>
+    <string name="calendar_connect_contacts_only">Connect Contacts only</string>
+    <string name="calendar_connect_calendar_only">Connect Calendar only</string>
+    <string name="calendar_partial_contacts_missing">Contacts access is off — phone numbers cannot be auto-attached.</string>
+    <string name="calendar_partial_calendar_missing">Calendar access is off — calendar-only birthdays are not shown.</string>
+    <string name="calendar_grant_action">Grant</string>
+    <string name="calendar_empty_title">No upcoming birthdays or anniversaries</string>
+    <string name="calendar_empty_body">Add birthdays or anniversaries in your Contacts or Calendar app to see suggestions here.</string>
+    <string name="calendar_empty_filtered_body">No suggested dates on this day.</string>
+    <string name="calendar_today_chip">Today</string>
+    <string name="calendar_prev_month_cd">Previous month</string>
+    <string name="calendar_next_month_cd">Next month</string>
+    <string name="calendar_clear_date_filter">Show all upcoming</string>
+    <string name="calendar_show_hidden">Show hidden</string>
+    <string name="calendar_hide_year">Hide for %1$d</string>
+    <string name="calendar_ignore_forever">Ignore permanently</string>
+    <string name="calendar_unhide">Restore suggestion</string>
+    <string name="calendar_more_cd">More options</string>
+    <string name="calendar_action_schedule">Schedule</string>
+    <string name="calendar_badge_scheduled">Scheduled</string>
+    <string name="calendar_badge_hidden">Hidden</string>
+    <string name="calendar_no_phone_hint">No linked phone number — choose on next screen</string>
+    <string name="calendar_choose_number_title">Choose phone number for %1$s</string>
+    <string name="calendar_countdown_today">Today</string>
+    <string name="calendar_countdown_tomorrow">Tomorrow</string>
+    <plurals name="calendar_days_until">
+        <item quantity="one">In %d day</item>
+        <item quantity="other">In %d days</item>
+    </plurals>
+    <string name="compose_templates_label">Quick templates</string>
+    <string name="template_tone_warm">Warm</string>
+    <string name="template_tone_short">Short</string>
+    <string name="template_tone_formal">Formal</string>
+    <string name="settings_section_calendar">Calendar &amp; reminders</string>
+    <string name="settings_calendar_reminders_title">Birthday &amp; anniversary reminders</string>
+    <string name="settings_calendar_reminders_desc">Notify 2 days before and on the morning of unscheduled dates</string>
+    <string name="perm_contacts_title">Contacts access</string>
+    <string name="perm_calendar_title">Calendar access</string>
 </resources>

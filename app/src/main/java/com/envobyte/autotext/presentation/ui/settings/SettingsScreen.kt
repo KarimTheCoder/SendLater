@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -81,6 +82,8 @@ fun SettingsScreen(
         onFullScreenAlertsClick = { SystemSettingsIntents.openFullScreenIntentSettings(context) },
         onNotificationsClick = { SystemSettingsIntents.openNotificationSettings(context) },
         onBatteryClick = { SystemSettingsIntents.openBatteryOptimizationSettings(context) },
+        onAppDetailsClick = { SystemSettingsIntents.openAppDetailsSettings(context) },
+        onToggleCalendarReminders = viewModel::setCalendarRemindersEnabled,
         onDisclosureClick = viewModel::showDisclosureReadOnly,
     )
 }
@@ -96,6 +99,8 @@ fun SettingsScreenContent(
     onFullScreenAlertsClick: () -> Unit,
     onNotificationsClick: () -> Unit,
     onBatteryClick: () -> Unit,
+    onAppDetailsClick: () -> Unit = {},
+    onToggleCalendarReminders: (Boolean) -> Unit = {},
     onDisclosureClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -152,6 +157,31 @@ fun SettingsScreenContent(
                     title = stringResource(R.string.perm_battery_title),
                     enabled = state.batteryUnrestricted,
                     onClick = onBatteryClick,
+                )
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = Dimens.SpaceSm))
+                SectionHeader(stringResource(R.string.settings_section_calendar))
+                ListItem(
+                    onClick = { onToggleCalendarReminders(!state.calendarRemindersEnabled) },
+                    supportingContent = { Text(stringResource(R.string.settings_calendar_reminders_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = state.calendarRemindersEnabled,
+                            onCheckedChange = onToggleCalendarReminders,
+                        )
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_calendar_reminders_title))
+                }
+                CapabilityRow(
+                    title = stringResource(R.string.perm_contacts_title),
+                    enabled = state.contactsPermissionGranted,
+                    onClick = onAppDetailsClick,
+                )
+                CapabilityRow(
+                    title = stringResource(R.string.perm_calendar_title),
+                    enabled = state.calendarPermissionGranted,
+                    onClick = onAppDetailsClick,
                 )
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = Dimens.SpaceSm))

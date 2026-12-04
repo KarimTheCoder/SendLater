@@ -1,11 +1,14 @@
 package com.envobyte.autotext.data.repository
 
+import com.envobyte.autotext.data.local.HiddenDateDao
 import com.envobyte.autotext.data.local.MessageDao
 import com.envobyte.autotext.data.local.SendLogDao
 import com.envobyte.autotext.data.local.toDomain
 import com.envobyte.autotext.data.local.toEntity
+import com.envobyte.autotext.domain.model.HiddenDateRule
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.SendLog
+import com.envobyte.autotext.domain.repository.HiddenDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
 import kotlinx.coroutines.flow.Flow
@@ -37,4 +40,17 @@ class SendLogRepositoryImpl @Inject constructor(
         dao.observeForMessage(messageId).map { list -> list.map { it.toDomain() } }
 
     override suspend fun add(log: SendLog) = dao.insert(log.toEntity())
+}
+
+class HiddenDatesRepositoryImpl @Inject constructor(
+    private val dao: HiddenDateDao,
+) : HiddenDatesRepository {
+    override fun observeAll(): Flow<List<HiddenDateRule>> =
+        dao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getAll(): List<HiddenDateRule> = dao.getAll().map { it.toDomain() }
+
+    override suspend fun hide(rule: HiddenDateRule) = dao.upsert(rule.toEntity())
+
+    override suspend fun unhide(eventKey: String) = dao.delete(eventKey)
 }

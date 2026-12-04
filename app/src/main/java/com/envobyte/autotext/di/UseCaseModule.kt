@@ -1,12 +1,18 @@
 package com.envobyte.autotext.di
 
+import com.envobyte.autotext.domain.gateway.CalendarPreferences
+import com.envobyte.autotext.domain.repository.HiddenDatesRepository
+import com.envobyte.autotext.domain.repository.ImportantDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
 import com.envobyte.autotext.domain.scheduler.MessageScheduler
 import com.envobyte.autotext.domain.time.TimeProvider
+import com.envobyte.autotext.domain.usecase.BuildUpcomingImportantDates
 import com.envobyte.autotext.domain.usecase.DeleteScheduledMessage
+import com.envobyte.autotext.domain.usecase.FindDueCalendarReminders
 import com.envobyte.autotext.domain.usecase.GetScheduledMessage
 import com.envobyte.autotext.domain.usecase.HandleAlarmFired
+import com.envobyte.autotext.domain.usecase.ManageHiddenDates
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessage
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
 import com.envobyte.autotext.domain.usecase.ObserveSendHistory
@@ -63,4 +69,19 @@ object UseCaseModule {
     @Provides
     fun rejectScheduledMessage(repo: MessageRepository, logs: SendLogRepository, time: TimeProvider) =
         RejectScheduledMessage(repo, logs, time)
+
+    @Provides fun buildUpcomingImportantDates() = BuildUpcomingImportantDates()
+
+    @Provides
+    fun manageHiddenDates(repo: HiddenDatesRepository) = ManageHiddenDates(repo)
+
+    @Provides
+    fun findDueCalendarReminders(
+        datesRepo: ImportantDatesRepository,
+        messageRepo: MessageRepository,
+        hiddenRepo: HiddenDatesRepository,
+        buildUpcoming: BuildUpcomingImportantDates,
+        prefs: CalendarPreferences,
+        time: TimeProvider,
+    ) = FindDueCalendarReminders(datesRepo, messageRepo, hiddenRepo, buildUpcoming, prefs, time)
 }

@@ -16,9 +16,11 @@ import com.envobyte.autotext.MainActivity
 import com.envobyte.autotext.R
 import com.envobyte.autotext.data.launcher.DeepLinkFactory
 import com.envobyte.autotext.domain.model.FailureReason
+import com.envobyte.autotext.domain.model.OccasionType
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.ScheduledMessage
+import com.envobyte.autotext.domain.usecase.DueCalendarReminder
 import com.envobyte.autotext.presentation.automation.AlarmActionReceiver
 import com.envobyte.autotext.presentation.automation.ScheduledAlarmActivity
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -59,7 +61,14 @@ class SendNotifications @Inject constructor(
         ).apply {
             description = context.getString(R.string.notif_channel_results_desc)
         }
-        systemManager.createNotificationChannels(listOf(alarms, actions, results))
+        val calendarReminders = NotificationChannel(
+            CHANNEL_CALENDAR_REMINDERS,
+            context.getString(R.string.notif_channel_calendar_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = context.getString(R.string.notif_channel_calendar_desc)
+        }
+        systemManager.createNotificationChannels(listOf(alarms, actions, results, calendarReminders))
     }
 
     fun notifyScheduledAlarm(message: ScheduledMessage) {
@@ -197,6 +206,60 @@ class SendNotifications @Inject constructor(
         postSafely(RESULT_NOTIFICATION_OFFSET + message.id.toInt(), notification)
     }
 
+    fun notifyCalendarReminder(reminder: DueCalendarReminder) {
+        if (!canPost()) return
+        val upcoming = reminder.upcoming
+        val date = upcoming.date
+        val occasionText = when (date.occasion) {
+            OccasionType.BIRTHDAY -> context.getString(R.string.occasion_birthday)
+            OccasionType.ANNIVERSARY -> context.getString(R.string.occasion_anniversary)
+            OccasionType.SPECIAL_DATE -> context.getString(R.string.occasion_special_date)
+        }
+        val title = if (reminder.leadDays == 0) {
+            context.getString(R.string.notif_calendar_today_title, date.personName, occasionText)
+        } else {
+            context.getString(
+                R.string.notif_calendar_upcoming_title,
+                date.personName,
+                occasionText,
+                reminder.leadDays,
+            )
+        }
+        val body = context.getString(R.string.notif_calendar_body)
+
+        val requestCode = CALENDAR_REMINDER_REQ_OFFSET + (reminder.marker.hashCode() and 0x7FFF)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (date.phoneOptions.size > 1) {
+                putExtra(EXTRA_OPEN_CALENDAR_TAB, true)
+            } else {
+                val singlePhone = date.phoneOptions.firstOrNull()
+                putExtra(EXTRA_PREFILL_EVENT_KEY, date.eventKey)
+                putExtra(EXTRA_PREFILL_ADDRESS, singlePhone?.number.orEmpty())
+                putExtra(EXTRA_PREFILL_NAME, if (singlePhone != null) date.personName else "")
+                putExtra(EXTRA_PREFILL_DATE_ISO, upcoming.nextOccurrence.toString())
+                putExtra(EXTRA_PREFILL_OCCASION, date.occasion.name)
+                putExtra(EXTRA_PREFILL_PERSON_NAME, date.personName)
+            }
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            requestCode,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_CALENDAR_REMINDERS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        postSafely(requestCode, notification)
+    }
+
     private fun platformLabel(platform: Platform): String = when (platform) {
         Platform.WHATSAPP -> context.getString(R.string.platform_whatsapp)
         Platform.WHATSAPP_BUSINESS -> context.getString(R.string.platform_whatsapp_business)
@@ -223,7 +286,15 @@ class SendNotifications @Inject constructor(
         const val CHANNEL_ALARMS = "scheduled_alarms"
         const val CHANNEL_ACTIONS = "scheduled_actions"
         const val CHANNEL_RESULTS = "send_results"
+        const val CHANNEL_CALENDAR_REMINDERS = "calendar_reminders"
         const val EXTRA_MESSAGE_ID = "extra_message_id"
+        const val EXTRA_OPEN_CALENDAR_TAB = "extra_open_calendar_tab"
+        const val EXTRA_PREFILL_EVENT_KEY = "extra_prefill_event_key"
+        const val EXTRA_PREFILL_ADDRESS = "extra_prefill_address"
+        const val EXTRA_PREFILL_NAME = "extra_prefill_name"
+        const val EXTRA_PREFILL_DATE_ISO = "extra_prefill_date_iso"
+        const val EXTRA_PREFILL_OCCASION = "extra_prefill_occasion"
+        const val EXTRA_PREFILL_PERSON_NAME = "extra_prefill_person_name"
         private const val RESULT_NOTIFICATION_OFFSET = 50_000
         private const val ALARM_NOTIFICATION_OFFSET = 60_000
         private const val ALARM_SCREEN_REQ_OFFSET = 70_000
@@ -231,5 +302,6 @@ class SendNotifications @Inject constructor(
         private const val ALARM_SNOOZE_REQ_OFFSET = 90_000
         private const val ALARM_REJECT_REQ_OFFSET = 100_000
         private const val ALARM_DISMISS_REQ_OFFSET = 110_000
+        private const val CALENDAR_REMINDER_REQ_OFFSET = 120_000
     }
 }

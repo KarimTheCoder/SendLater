@@ -71,6 +71,8 @@ import com.envobyte.autotext.domain.model.Recurrence
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.SendLog
 import com.envobyte.autotext.domain.model.SendOutcome
+import com.envobyte.autotext.presentation.ui.calendar.CalendarTab
+import com.envobyte.autotext.presentation.ui.calendar.ComposePrefill
 import com.envobyte.autotext.presentation.ui.components.MessageStatusChip
 import com.envobyte.autotext.presentation.ui.components.PlatformBadge
 import com.envobyte.autotext.presentation.ui.components.SendOutcomeChip
@@ -89,11 +91,19 @@ fun HomeScreen(
     onMessageClick: (Long) -> Unit,
     onSettingsClick: () -> Unit,
     onFixSetupClick: () -> Unit,
+    onOpenComposePrefill: (ComposePrefill) -> Unit = {},
+    initialTab: HomeTab = HomeTab.SCHEDULED,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resumeFailedMessage by rememberUpdatedState(stringResource(R.string.snackbar_resumed_failed))
+
+    LaunchedEffect(initialTab) {
+        if (initialTab != HomeTab.SCHEDULED) {
+            viewModel.selectTab(initialTab)
+        }
+    }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshCapabilities()
@@ -140,6 +150,12 @@ fun HomeScreen(
         onRequestDelete = viewModel::requestDelete,
         onSettingsClick = onSettingsClick,
         onFixSetupClick = onFixSetupClick,
+        calendarContent = {
+            CalendarTab(
+                onOpenComposePrefill = onOpenComposePrefill,
+                onOpenScheduledMessage = onMessageClick,
+            )
+        },
     )
 }
 
@@ -156,6 +172,7 @@ fun HomeScreenContent(
     onSettingsClick: () -> Unit,
     onFixSetupClick: () -> Unit,
     modifier: Modifier = Modifier,
+    calendarContent: @Composable () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -194,6 +211,11 @@ fun HomeScreenContent(
                     text = { Text(stringResource(R.string.home_tab_scheduled)) },
                 )
                 Tab(
+                    selected = state.selectedTab == HomeTab.CALENDAR,
+                    onClick = { onSelectTab(HomeTab.CALENDAR) },
+                    text = { Text(stringResource(R.string.home_tab_calendar)) },
+                )
+                Tab(
                     selected = state.selectedTab == HomeTab.HISTORY,
                     onClick = { onSelectTab(HomeTab.HISTORY) },
                     text = { Text(stringResource(R.string.home_tab_history)) },
@@ -226,6 +248,7 @@ fun HomeScreenContent(
                             onTogglePause = onTogglePause,
                             onRequestDelete = onRequestDelete,
                         )
+                        HomeTab.CALENDAR -> calendarContent()
                         HomeTab.HISTORY -> HistoryList(
                             history = state.history,
                             columns = columns,

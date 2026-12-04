@@ -10,6 +10,8 @@ interface SystemCapabilities {
     fun areNotificationsEnabled(): Boolean
     fun isIgnoringBatteryOptimizations(): Boolean
     fun installedPlatforms(): Set<Platform>
+    fun hasContactsPermission(): Boolean
+    fun hasCalendarPermission(): Boolean
 }
 
 /** Persisted onboarding / consent flags. */

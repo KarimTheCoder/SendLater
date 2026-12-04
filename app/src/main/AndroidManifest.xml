@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <!-- Package visibility: only the messengers we can schedule for. -->
     <queries>
@@ -72,6 +74,10 @@
 
         <receiver
             android:name=".presentation.automation.AlarmActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".presentation.automation.CalendarReminderReceiver"
             android:exported="false" />
 
         <receiver

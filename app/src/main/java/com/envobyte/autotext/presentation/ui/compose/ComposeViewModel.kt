@@ -4,7 +4,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.envobyte.autotext.domain.gateway.SystemCapabilities
+import com.envobyte.autotext.domain.model.ImportantDateTemplates
 import com.envobyte.autotext.domain.model.MessageDraft
+import com.envobyte.autotext.domain.model.MessageTemplate
+import com.envobyte.autotext.domain.model.OccasionType
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Recurrence
@@ -56,6 +59,8 @@ data class ComposeUiState(
     val recurrenceOption: RecurrenceOption = RecurrenceOption.NONE,
     val weeklyDays: Set<DayOfWeek> = setOf(LocalDate.now().dayOfWeek),
     val askBeforeSend: Boolean = false,
+    val sourceEventKey: String? = null,
+    val suggestedTemplates: List<MessageTemplate> = emptyList(),
     val validationErrors: Set<ValidationError> = emptySet(),
     val isSaving: Boolean = false,
 )
@@ -72,6 +77,12 @@ class ComposeViewModel @Inject constructor(
 
     private val messageId: Long = savedStateHandle.get<Long>("messageId") ?: -1L
     private val duplicate: Boolean = savedStateHandle.get<Boolean>("duplicate") ?: false
+    private val prefillEventKey: String = savedStateHandle.get<String>("eventKey").orEmpty()
+    private val prefillAddress: String = savedStateHandle.get<String>("recipientAddress").orEmpty()
+    private val prefillName: String = savedStateHandle.get<String>("recipientName").orEmpty()
+    private val prefillDateIso: String = savedStateHandle.get<String>("dateIso").orEmpty()
+    private val prefillOccasionRaw: String = savedStateHandle.get<String>("occasion").orEmpty()
+    private val prefillPersonName: String = savedStateHandle.get<String>("personName").orEmpty()
 
     private val _uiState = MutableStateFlow(initialState())
     val uiState: StateFlow<ComposeUiState> = _uiState.asStateFlow()
@@ -114,16 +125,49 @@ class ComposeViewModel @Inject constructor(
 
     private fun initialState(): ComposeUiState {
         val zone = time.zone()
-        val nowLocal = time.now().atZone(zone).toLocalDateTime().plusMinutes(15).withSecond(0).withNano(0)
+        val nowLocal = time.now().atZone(zone).toLocalDateTime().withSecond(0).withNano(0)
         val installed = capabilities.installedPlatforms()
         val defaultPlatform = Platform.entries.firstOrNull { it in installed } ?: Platform.WHATSAPP
+
+        val prefillDate = if (messageId <= 0L && prefillDateIso.isNotBlank()) {
+            runCatching { LocalDate.parse(prefillDateIso) }.getOrNull()
+        } else {
+            null
+        }
+        if (prefillDate != null) {
+            val nineAm = prefillDate.atTime(9, 0)
+            val scheduledAt = if (!nineAm.isAfter(nowLocal)) nowLocal.plusMinutes(15) else nineAm
+            val occasion = runCatching { OccasionType.valueOf(prefillOccasionRaw) }
+                .getOrDefault(OccasionType.BIRTHDAY)
+            val templates = ImportantDateTemplates.templatesFor(occasion, prefillPersonName)
+            val recipients = if (prefillAddress.isNotBlank()) {
+                listOf(Recipient(address = prefillAddress.trim(), displayName = prefillName.trim().ifEmpty { null }))
+            } else {
+                emptyList()
+            }
+            return ComposeUiState(
+                isLoaded = true,
+                platform = defaultPlatform,
+                installedPlatforms = installed,
+                recipients = recipients,
+                text = templates.firstOrNull()?.text.orEmpty(),
+                scheduledAt = scheduledAt,
+                zoneId = zone,
+                recurrenceOption = RecurrenceOption.YEARLY,
+                weeklyDays = setOf(scheduledAt.dayOfWeek),
+                sourceEventKey = prefillEventKey.ifBlank { null },
+                suggestedTemplates = templates,
+            )
+        }
+
+        val defaultTime = nowLocal.plusMinutes(15)
         return ComposeUiState(
             isLoaded = messageId <= 0L,
             platform = defaultPlatform,
             installedPlatforms = installed,
-            scheduledAt = nowLocal,
+            scheduledAt = defaultTime,
             zoneId = zone,
-            weeklyDays = setOf(nowLocal.dayOfWeek),
+            weeklyDays = setOf(defaultTime.dayOfWeek),
         )
     }
 
@@ -179,6 +223,10 @@ class ComposeViewModel @Inject constructor(
                 validationErrors = it.validationErrors - ValidationError.EMPTY_TEXT - ValidationError.TEXT_TOO_LONG,
             )
         }
+    }
+
+    fun applyTemplate(template: MessageTemplate) {
+        updateText(template.text)
     }
 
     fun setDate(date: LocalDate) {
@@ -253,6 +301,7 @@ class ComposeViewModel @Inject constructor(
             zoneId = state.zoneId,
             recurrence = state.toRecurrence(),
             askBeforeSend = state.askBeforeSend,
+            sourceEventKey = state.sourceEventKey,
         )
 
         viewModelScope.launch {

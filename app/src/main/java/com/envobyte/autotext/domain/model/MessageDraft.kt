@@ -13,6 +13,7 @@ data class MessageDraft(
     val zoneId: ZoneId,
     val recurrence: Recurrence,
     val askBeforeSend: Boolean,
+    val sourceEventKey: String? = null,
 )
 
 enum class ValidationError {

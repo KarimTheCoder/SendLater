@@ -1,6 +1,7 @@
 package com.envobyte.autotext.data.local
 
 import com.envobyte.autotext.domain.model.FailureReason
+import com.envobyte.autotext.domain.model.HiddenDateRule
 import com.envobyte.autotext.domain.model.MessageStatus
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
@@ -26,6 +27,7 @@ internal fun MessageEntity.toDomain(): ScheduledMessage = ScheduledMessage(
     askBeforeSend = askBeforeSend,
     createdAt = Instant.ofEpochMilli(createdAt),
     lastSentAt = lastSentAt?.let(Instant::ofEpochMilli),
+    sourceEventKey = sourceEventKey,
 )
 
 internal fun ScheduledMessage.toEntity(): MessageEntity {
@@ -44,8 +46,19 @@ internal fun ScheduledMessage.toEntity(): MessageEntity {
         askBeforeSend = askBeforeSend,
         createdAt = createdAt.toEpochMilli(),
         lastSentAt = lastSentAt?.toEpochMilli(),
+        sourceEventKey = sourceEventKey,
     )
 }
+
+internal fun HiddenDateEntity.toDomain(): HiddenDateRule = HiddenDateRule(
+    eventKey = eventKey,
+    hiddenForYear = hiddenForYear,
+)
+
+internal fun HiddenDateRule.toEntity(): HiddenDateEntity = HiddenDateEntity(
+    eventKey = eventKey,
+    hiddenForYear = hiddenForYear,
+)
 
 internal fun SendLogEntity.toDomain(): SendLog = SendLog(
     id = id,

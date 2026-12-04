@@ -1,5 +1,6 @@
 package com.envobyte.autotext.data.system
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -9,6 +10,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.envobyte.autotext.domain.gateway.SystemCapabilities
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.presentation.automation.SendAccessibilityService
@@ -45,6 +47,14 @@ class SystemCapabilitiesImpl @Inject constructor(
 
     override fun installedPlatforms(): Set<Platform> =
         Platform.entries.filter { isInstalled(it.packageName) }.toSet()
+
+    override fun hasContactsPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    override fun hasCalendarPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
 
     private fun isInstalled(pkg: String): Boolean = try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

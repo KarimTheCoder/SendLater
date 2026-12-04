@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
+import com.envobyte.autotext.domain.model.Recurrence
+import com.envobyte.autotext.domain.model.TemplateTone
 import com.envobyte.autotext.domain.model.ValidationError
 import com.envobyte.autotext.domain.usecase.GetScheduledMessage
 import com.envobyte.autotext.domain.usecase.SaveScheduledMessage
@@ -35,8 +37,8 @@ class ComposeViewModelTest {
     private val saveUseCase = SaveScheduledMessage(repo, scheduler, time, validate)
     private val capabilities = FakeSystemCapabilities(installed = setOf(Platform.TELEGRAM))
 
-    private fun createViewModel() = ComposeViewModel(
-        savedStateHandle = SavedStateHandle(),
+    private fun createViewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()) = ComposeViewModel(
+        savedStateHandle = savedStateHandle,
         getScheduledMessage = GetScheduledMessage(repo),
         saveScheduledMessage = saveUseCase,
         validateMessage = validate,
@@ -71,5 +73,35 @@ class ComposeViewModelTest {
             assertEquals(listOf(Recipient("@alice_dev")), saved.recipients)
             assertTrue(scheduler.alarms.containsKey(savedId))
         }
+    }
+
+    @Test
+    fun `calendar event prefill sets 9am date, Yearly recurrence, template chips, and sourceEventKey`() = runTest {
+        val prefillHandle = SavedStateHandle(
+            mapOf(
+                "eventKey" to "BIRTHDAY:alex:12-06",
+                "recipientAddress" to "+15551234567",
+                "recipientName" to "Alex Smith",
+                "dateIso" to "2026-12-06",
+                "occasion" to "BIRTHDAY",
+                "personName" to "Alex Smith",
+            ),
+        )
+        val vm = createViewModel(prefillHandle)
+        val initial = vm.uiState.value
+        assertEquals(RecurrenceOption.YEARLY, initial.recurrenceOption)
+        assertEquals(LocalDateTime.parse("2026-12-06T09:00"), initial.scheduledAt)
+        assertEquals(listOf(Recipient("+15551234567", "Alex Smith")), initial.recipients)
+        assertEquals(3, initial.suggestedTemplates.size)
+        assertTrue(initial.text.contains("Alex"))
+
+        val shortTemplate = initial.suggestedTemplates.first { it.tone == TemplateTone.SHORT }
+        vm.applyTemplate(shortTemplate)
+        vm.save()
+
+        val saved = repo.getAll().single()
+        assertEquals("BIRTHDAY:alex:12-06", saved.sourceEventKey)
+        assertEquals(Recurrence.Yearly, saved.recurrence)
+        assertEquals(shortTemplate.text, saved.text)
     }
 }

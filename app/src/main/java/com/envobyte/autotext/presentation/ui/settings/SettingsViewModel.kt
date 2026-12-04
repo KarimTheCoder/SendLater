@@ -2,13 +2,19 @@ package com.envobyte.autotext.presentation.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.envobyte.autotext.domain.gateway.CalendarPreferences
 import com.envobyte.autotext.domain.gateway.OnboardingStore
 import com.envobyte.autotext.domain.gateway.SystemCapabilities
 import com.envobyte.autotext.domain.model.Platform
+import com.envobyte.autotext.domain.scheduler.CalendarReminderScheduler
+import com.envobyte.autotext.domain.time.TimeProvider
+import com.envobyte.autotext.domain.usecase.nextDailyReminderInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -19,6 +25,9 @@ data class SettingsUiState(
     val fullScreenIntentEnabled: Boolean = true,
     val accessibilityEnabled: Boolean = false,
     val batteryUnrestricted: Boolean = false,
+    val contactsPermissionGranted: Boolean = false,
+    val calendarPermissionGranted: Boolean = false,
+    val calendarRemindersEnabled: Boolean = true,
     val installedPlatforms: Set<Platform> = emptySet(),
     val showDisclosureDialog: Boolean = false,
     val pendingOpenSettingsAfterConsent: Boolean = false,
@@ -28,25 +37,50 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val capabilities: SystemCapabilities,
     private val onboardingStore: OnboardingStore,
+    private val calendarPreferences: CalendarPreferences,
+    private val reminderScheduler: CalendarReminderScheduler,
+    private val time: TimeProvider,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SettingsUiState())
-    val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+    private val baseState = MutableStateFlow(SettingsUiState())
+    val uiState: StateFlow<SettingsUiState> = combine(
+        baseState,
+        calendarPreferences.observeRemindersEnabled(),
+    ) { state, remindersEnabled ->
+        state.copy(calendarRemindersEnabled = remindersEnabled)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SettingsUiState(),
+    )
 
     init {
         refresh()
     }
 
     fun refresh() {
-        _uiState.update {
+        baseState.update {
             it.copy(
                 notificationsEnabled = capabilities.areNotificationsEnabled(),
                 exactAlarmsEnabled = capabilities.canScheduleExactAlarms(),
                 fullScreenIntentEnabled = capabilities.canUseFullScreenIntent(),
                 accessibilityEnabled = capabilities.isAccessibilityServiceEnabled(),
                 batteryUnrestricted = capabilities.isIgnoringBatteryOptimizations(),
+                contactsPermissionGranted = capabilities.hasContactsPermission(),
+                calendarPermissionGranted = capabilities.hasCalendarPermission(),
                 installedPlatforms = capabilities.installedPlatforms(),
             )
+        }
+    }
+
+    fun setCalendarRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            calendarPreferences.setRemindersEnabled(enabled)
+            if (enabled && (capabilities.hasContactsPermission() || capabilities.hasCalendarPermission())) {
+                reminderScheduler.scheduleDailyCheck(nextDailyReminderInstant(time.now(), time.zone()))
+            } else if (!enabled) {
+                reminderScheduler.cancelDailyCheck()
+            }
         }
     }
 
@@ -55,7 +89,7 @@ class SettingsViewModel @Inject constructor(
             if (onboardingStore.isAccessibilityConsentGiven()) {
                 openSettings()
             } else {
-                _uiState.update {
+                baseState.update {
                     it.copy(showDisclosureDialog = true, pendingOpenSettingsAfterConsent = true)
                 }
             }
@@ -63,13 +97,13 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun showDisclosureReadOnly() {
-        _uiState.update {
+        baseState.update {
             it.copy(showDisclosureDialog = true, pendingOpenSettingsAfterConsent = false)
         }
     }
 
     fun dismissDisclosure() {
-        _uiState.update {
+        baseState.update {
             it.copy(showDisclosureDialog = false, pendingOpenSettingsAfterConsent = false)
         }
     }
@@ -77,8 +111,8 @@ class SettingsViewModel @Inject constructor(
     fun confirmDisclosure(openSettings: () -> Unit) {
         viewModelScope.launch {
             onboardingStore.setAccessibilityConsentGiven(true)
-            val shouldOpen = _uiState.value.pendingOpenSettingsAfterConsent
-            _uiState.update {
+            val shouldOpen = baseState.value.pendingOpenSettingsAfterConsent
+            baseState.update {
                 it.copy(showDisclosureDialog = false, pendingOpenSettingsAfterConsent = false)
             }
             if (shouldOpen) openSettings()

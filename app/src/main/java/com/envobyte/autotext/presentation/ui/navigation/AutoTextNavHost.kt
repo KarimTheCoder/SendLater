@@ -1,10 +1,15 @@
 package com.envobyte.autotext.presentation.ui.navigation
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -17,9 +22,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.envobyte.autotext.domain.gateway.OnboardingStore
+import com.envobyte.autotext.presentation.ui.calendar.ComposePrefill
 import com.envobyte.autotext.presentation.ui.compose.ComposeScreen
 import com.envobyte.autotext.presentation.ui.detail.DetailScreen
 import com.envobyte.autotext.presentation.ui.home.HomeScreen
+import com.envobyte.autotext.presentation.ui.home.HomeTab
 import com.envobyte.autotext.presentation.ui.onboarding.OnboardingScreen
 import com.envobyte.autotext.presentation.ui.settings.SettingsScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,17 +36,37 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+sealed interface LaunchDestination {
+    data class Detail(val messageId: Long) : LaunchDestination
+    data object CalendarTab : LaunchDestination
+    data class Prefill(val prefill: ComposePrefill) : LaunchDestination
+}
+
 object Routes {
     const val ONBOARDING = "onboarding"
-    const val HOME = "home"
-    const val COMPOSE = "compose?messageId={messageId}&duplicate={duplicate}"
+    const val HOME = "home?tab={tab}"
+    const val COMPOSE =
+        "compose?messageId={messageId}&duplicate={duplicate}&eventKey={eventKey}&recipientAddress={recipientAddress}&recipientName={recipientName}&dateIso={dateIso}&occasion={occasion}&personName={personName}"
     const val DETAIL = "detail/{messageId}"
     const val SETTINGS = "settings"
 
+    fun home(tab: HomeTab = HomeTab.SCHEDULED): String = "home?tab=${tab.name}"
     fun composeNew(): String = "compose?messageId=-1&duplicate=false"
     fun composeEdit(id: Long): String = "compose?messageId=$id&duplicate=false"
     fun composeDuplicate(id: Long): String = "compose?messageId=$id&duplicate=true"
+    fun composeFromEvent(prefill: ComposePrefill): String = buildString {
+        append("compose?messageId=-1&duplicate=false")
+        append("&eventKey=").append(encode(prefill.eventKey))
+        append("&recipientAddress=").append(encode(prefill.recipientAddress.orEmpty()))
+        append("&recipientName=").append(encode(prefill.recipientName.orEmpty()))
+        append("&dateIso=").append(encode(prefill.dateIso))
+        append("&occasion=").append(encode(prefill.occasion.name))
+        append("&personName=").append(encode(prefill.personName))
+    }
+
     fun detail(id: Long): String = "detail/$id"
+
+    private fun encode(value: String): String = Uri.encode(value)
 }
 
 @HiltViewModel
@@ -53,7 +80,7 @@ class MainViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             _startRoute.value = if (onboardingStore.isOnboardingCompleted()) {
-                Routes.HOME
+                Routes.home()
             } else {
                 Routes.ONBOARDING
             }
@@ -63,7 +90,7 @@ class MainViewModel @Inject constructor(
 
 @Composable
 fun AutoTextNavHost(
-    initialMessageId: Long? = null,
+    launchDestination: LaunchDestination? = null,
     mainViewModel: MainViewModel = hiltViewModel(),
 ) {
     val startRoute by mainViewModel.startRoute.collectAsStateWithLifecycle()
@@ -76,20 +103,39 @@ fun AutoTextNavHost(
     }
 
     val navController = rememberNavController()
+    val initialRoute = remember(resolvedStart) {
+        when (launchDestination) {
+            is LaunchDestination.Detail -> Routes.detail(launchDestination.messageId)
+            LaunchDestination.CalendarTab, is LaunchDestination.Prefill -> Routes.home(HomeTab.CALENDAR)
+            null -> resolvedStart
+        }
+    }
+    var initialHandled by remember { mutableStateOf(false) }
+
+    LaunchedEffect(launchDestination) {
+        val dest = launchDestination ?: return@LaunchedEffect
+        val firstRun = !initialHandled
+        initialHandled = true
+        when (dest) {
+            is LaunchDestination.Prefill -> navController.navigate(Routes.composeFromEvent(dest.prefill))
+            LaunchDestination.CalendarTab -> if (!firstRun) {
+                navController.navigate(Routes.home(HomeTab.CALENDAR)) { launchSingleTop = true }
+            }
+            is LaunchDestination.Detail -> if (!firstRun) {
+                navController.navigate(Routes.detail(dest.messageId)) { launchSingleTop = true }
+            }
+        }
+    }
 
     NavHost(
         navController = navController,
-        startDestination = if (initialMessageId != null && initialMessageId > 0L) {
-            Routes.detail(initialMessageId)
-        } else {
-            resolvedStart
-        },
+        startDestination = initialRoute,
     ) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
                 onFinished = {
                     if (!navController.popBackStack(Routes.HOME, inclusive = false)) {
-                        navController.navigate(Routes.HOME) {
+                        navController.navigate(Routes.home()) {
                             popUpTo(Routes.ONBOARDING) { inclusive = true }
                         }
                     }
@@ -97,12 +143,24 @@ fun AutoTextNavHost(
             )
         }
 
-        composable(Routes.HOME) {
+        composable(
+            route = Routes.HOME,
+            arguments = listOf(
+                navArgument("tab") {
+                    type = NavType.StringType
+                    defaultValue = HomeTab.SCHEDULED.name
+                },
+            ),
+        ) { backStackEntry ->
+            val tabName = backStackEntry.arguments?.getString("tab").orEmpty()
+            val initialTab = runCatching { HomeTab.valueOf(tabName) }.getOrDefault(HomeTab.SCHEDULED)
             HomeScreen(
+                initialTab = initialTab,
                 onNewMessage = { navController.navigate(Routes.composeNew()) },
                 onMessageClick = { id -> navController.navigate(Routes.detail(id)) },
                 onSettingsClick = { navController.navigate(Routes.SETTINGS) },
                 onFixSetupClick = { navController.navigate(Routes.ONBOARDING) },
+                onOpenComposePrefill = { prefill -> navController.navigate(Routes.composeFromEvent(prefill)) },
             )
         }
 
@@ -116,6 +174,30 @@ fun AutoTextNavHost(
                 navArgument("duplicate") {
                     type = NavType.BoolType
                     defaultValue = false
+                },
+                navArgument("eventKey") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("recipientAddress") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("recipientName") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("dateIso") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("occasion") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("personName") {
+                    type = NavType.StringType
+                    defaultValue = ""
                 },
             ),
         ) {
@@ -134,7 +216,7 @@ fun AutoTextNavHost(
             DetailScreen(
                 onBack = {
                     if (!navController.popBackStack()) {
-                        navController.navigate(Routes.HOME) {
+                        navController.navigate(Routes.home()) {
                             popUpTo(0) { inclusive = true }
                         }
                     }

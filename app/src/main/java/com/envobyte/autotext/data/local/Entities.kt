@@ -24,6 +24,7 @@ data class MessageEntity(
     @ColumnInfo(name = "ask_before_send") val askBeforeSend: Boolean,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "last_sent_at") val lastSentAt: Long?,
+    @ColumnInfo(name = "source_event_key") val sourceEventKey: String? = null,
 )
 
 @Entity(
@@ -46,6 +47,12 @@ data class SendLogEntity(
     @ColumnInfo(name = "recipient_name") val recipientName: String?,
     val text: String,
     @ColumnInfo(name = "attempted_at") val attemptedAt: Long,
-    val outcome: String,
+    @ColumnInfo(name = "outcome") val outcome: String,
     val reason: String?,
+)
+
+@Entity(tableName = "hidden_important_dates")
+data class HiddenDateEntity(
+    @PrimaryKey @ColumnInfo(name = "event_key") val eventKey: String,
+    @ColumnInfo(name = "hidden_for_year") val hiddenForYear: Int?,
 )

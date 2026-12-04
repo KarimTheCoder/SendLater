@@ -4,7 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.envobyte.autotext.di.ApplicationScope
+import com.envobyte.autotext.domain.gateway.CalendarPreferences
+import com.envobyte.autotext.domain.scheduler.CalendarReminderScheduler
+import com.envobyte.autotext.domain.time.TimeProvider
 import com.envobyte.autotext.domain.usecase.RescheduleAll
+import com.envobyte.autotext.domain.usecase.nextDailyReminderInstant
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +19,9 @@ import javax.inject.Inject
 class BootReceiver : BroadcastReceiver() {
 
     @Inject lateinit var rescheduleAll: RescheduleAll
+    @Inject lateinit var calendarPreferences: CalendarPreferences
+    @Inject lateinit var calendarReminderScheduler: CalendarReminderScheduler
+    @Inject lateinit var time: TimeProvider
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -25,6 +32,13 @@ class BootReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 rescheduleAll()
+                if (calendarPreferences.isRemindersEnabled()) {
+                    calendarReminderScheduler.scheduleDailyCheck(
+                        nextDailyReminderInstant(time.now(), time.zone()),
+                    )
+                } else {
+                    calendarReminderScheduler.cancelDailyCheck()
+                }
             } catch (e: CancellationException) {
                 throw e
             } finally {

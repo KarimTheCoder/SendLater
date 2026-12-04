@@ -42,6 +42,7 @@ data class ScheduledMessage(
     val askBeforeSend: Boolean,
     val createdAt: Instant,
     val lastSentAt: Instant? = null,
+    val sourceEventKey: String? = null,
 ) {
     val isRecurring: Boolean get() = recurrence !is Recurrence.None
     val anchorInstant: Instant get() = anchor.atZone(zoneId).toInstant()

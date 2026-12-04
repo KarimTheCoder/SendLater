@@ -1,0 +1,151 @@
+package com.envobyte.autotext.presentation.ui.calendar
+
+import app.cash.turbine.test
+import app.cash.turbine.turbineScope
+import com.envobyte.autotext.domain.model.DateSource
+import com.envobyte.autotext.domain.model.ImportantDate
+import com.envobyte.autotext.domain.model.OccasionType
+import com.envobyte.autotext.domain.model.PhoneOption
+import com.envobyte.autotext.domain.usecase.BuildUpcomingImportantDates
+import com.envobyte.autotext.domain.usecase.ManageHiddenDates
+import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
+import com.envobyte.autotext.fakes.FakeCalendarPreferences
+import com.envobyte.autotext.fakes.FakeCalendarReminderScheduler
+import com.envobyte.autotext.fakes.FakeHiddenDatesRepository
+import com.envobyte.autotext.fakes.FakeImportantDatesRepository
+import com.envobyte.autotext.fakes.FakeMessageRepository
+import com.envobyte.autotext.fakes.FakeSystemCapabilities
+import com.envobyte.autotext.fakes.FakeTime
+import com.envobyte.autotext.fakes.MainDispatcherRule
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
+import java.time.ZoneId
+
+class CalendarViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val zone = ZoneId.of("UTC")
+    private val now = LocalDateTime.of(2026, 12, 4, 8, 0).atZone(zone).toInstant()
+    private val alex = ImportantDate(
+        eventKey = "BIRTHDAY:alex:12-06",
+        title = "Alex's Birthday",
+        personName = "Alex",
+        occasion = OccasionType.BIRTHDAY,
+        month = 12,
+        dayOfMonth = 6,
+        source = DateSource.CONTACTS,
+        phoneOptions = listOf(PhoneOption("+15551112222", "Mobile", isPrimary = true)),
+    )
+    private val saraMultiPhone = ImportantDate(
+        eventKey = "ANNIVERSARY:sara:01-15",
+        title = "Sara's Anniversary",
+        personName = "Sara",
+        occasion = OccasionType.ANNIVERSARY,
+        month = 1,
+        dayOfMonth = 15,
+        source = DateSource.CONTACTS,
+        phoneOptions = listOf(
+            PhoneOption("+15553334444", "Mobile", isPrimary = true),
+            PhoneOption("+15556667777", "Work", isPrimary = false),
+        ),
+    )
+
+    private val datesRepo = FakeImportantDatesRepository(listOf(alex, saraMultiPhone))
+    private val hiddenRepo = FakeHiddenDatesRepository()
+    private val messageRepo = FakeMessageRepository()
+    private val prefs = FakeCalendarPreferences(remindersEnabled = true)
+    private val scheduler = FakeCalendarReminderScheduler()
+    private val capabilities = FakeSystemCapabilities(contactsPermission = true, calendarPermission = true)
+
+    private fun createViewModel() = CalendarViewModel(
+        importantDatesRepository = datesRepo,
+        hiddenDatesRepository = hiddenRepo,
+        observeScheduledMessages = ObserveScheduledMessages(messageRepo),
+        buildUpcoming = BuildUpcomingImportantDates(),
+        manageHiddenDates = ManageHiddenDates(hiddenRepo),
+        capabilities = capabilities,
+        calendarPreferences = prefs,
+        reminderScheduler = scheduler,
+        time = FakeTime(now, zone),
+    )
+
+    @Test
+    fun `loads events, arms daily check, navigates months, and filters by selected date`() = runTest {
+        val vm = createViewModel()
+        vm.uiState.test {
+            val initial = awaitItem()
+            assertEquals(2, initial.visibleEvents.size)
+            assertEquals(YearMonth.of(2026, 12), initial.selectedMonth)
+            assertNotNull(scheduler.scheduledAt)
+
+            vm.selectDate(LocalDate.of(2026, 12, 6))
+            val filtered = expectMostRecentItem()
+            assertEquals(listOf("Alex"), filtered.visibleEvents.map { it.date.personName })
+
+            vm.nextMonth()
+            val jan = expectMostRecentItem()
+            assertEquals(YearMonth.of(2027, 1), jan.selectedMonth)
+            assertNotNull(jan.dayMarkers[15])
+        }
+    }
+
+    @Test
+    fun `single-phone event opens Compose directly while multi-phone opens picker dialog first`() = runTest {
+        val vm = createViewModel()
+        turbineScope {
+            val events = vm.events.testIn(backgroundScope)
+            val uiStates = vm.uiState.testIn(backgroundScope)
+            val state = uiStates.awaitItem()
+            val alexItem = state.visibleEvents.first { it.date.personName == "Alex" }
+            val saraItem = state.visibleEvents.first { it.date.personName == "Sara" }
+
+            vm.onScheduleClick(alexItem)
+            val openAlex = events.awaitItem() as CalendarEvent.OpenCompose
+            assertEquals("+15551112222", openAlex.prefill.recipientAddress)
+
+            vm.onScheduleClick(saraItem)
+            assertNotNull(uiStates.expectMostRecentItem().pendingPhonePickerEvent)
+
+            vm.onPhoneSelected(saraItem, saraMultiPhone.phoneOptions[1])
+            assertNull(uiStates.expectMostRecentItem().pendingPhonePickerEvent)
+            val openSara = events.awaitItem() as CalendarEvent.OpenCompose
+            assertEquals("+15556667777", openSara.prefill.recipientAddress)
+
+            events.cancelAndIgnoreRemainingEvents()
+            uiStates.cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `hideForYear and unhide toggle visibility and hiddenCount`() = runTest {
+        val vm = createViewModel()
+        vm.uiState.test {
+            val initial = expectMostRecentItem()
+            val alexItem = initial.visibleEvents.first { it.date.personName == "Alex" }
+
+            vm.hideForYear(alexItem)
+            val afterHide = expectMostRecentItem()
+            assertEquals(1, afterHide.hiddenCount)
+            assertEquals(listOf("Sara"), afterHide.visibleEvents.map { it.date.personName })
+
+            vm.toggleShowHidden()
+            val withHidden = expectMostRecentItem()
+            assertEquals(2, withHidden.visibleEvents.size)
+            assertTrue(withHidden.visibleEvents.first { it.date.personName == "Alex" }.isHidden)
+
+            vm.unhide(alexItem.date.eventKey)
+            val restored = expectMostRecentItem()
+            assertEquals(0, restored.hiddenCount)
+        }
+    }
+}

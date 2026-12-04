@@ -67,8 +67,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.envobyte.autotext.R
+import com.envobyte.autotext.domain.model.MessageTemplate
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
+import com.envobyte.autotext.domain.model.TemplateTone
 import com.envobyte.autotext.domain.model.ValidationError
 import com.envobyte.autotext.domain.usecase.ValidateMessage
 import com.envobyte.autotext.presentation.ui.components.formatDate
@@ -174,6 +176,7 @@ fun ComposeScreen(
         },
         onRemoveRecipient = viewModel::removeRecipient,
         onTextChange = viewModel::updateText,
+        onApplyTemplate = viewModel::applyTemplate,
         onDateClick = { showDatePicker = true },
         onTimeClick = { showTimePicker = true },
         onSelectRecurrence = viewModel::selectRecurrence,
@@ -194,6 +197,7 @@ fun ComposeScreenContent(
     onPickContact: () -> Unit,
     onRemoveRecipient: (Recipient) -> Unit,
     onTextChange: (String) -> Unit,
+    onApplyTemplate: (MessageTemplate) -> Unit = {},
     onDateClick: () -> Unit,
     onTimeClick: () -> Unit,
     onSelectRecurrence: (RecurrenceOption) -> Unit,
@@ -270,8 +274,10 @@ fun ComposeScreenContent(
 
                 MessageSection(
                     text = state.text,
+                    templates = state.suggestedTemplates,
                     validationErrors = state.validationErrors,
                     onTextChange = onTextChange,
+                    onApplyTemplate = onApplyTemplate,
                 )
 
                 DateTimeSection(
@@ -450,17 +456,44 @@ private fun RecipientsSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MessageSection(
     text: String,
+    templates: List<MessageTemplate>,
     validationErrors: Set<ValidationError>,
     onTextChange: (String) -> Unit,
+    onApplyTemplate: (MessageTemplate) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs)) {
         Text(
             text = stringResource(R.string.compose_message_label),
             style = MaterialTheme.typography.titleSmall,
         )
+        if (templates.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.compose_templates_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+                verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+            ) {
+                templates.forEach { template ->
+                    val label = when (template.tone) {
+                        TemplateTone.WARM -> stringResource(R.string.template_tone_warm)
+                        TemplateTone.SHORT -> stringResource(R.string.template_tone_short)
+                        TemplateTone.FORMAL -> stringResource(R.string.template_tone_formal)
+                    }
+                    FilterChip(
+                        selected = text == template.text,
+                        onClick = { onApplyTemplate(template) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
         val hasError = ValidationError.EMPTY_TEXT in validationErrors ||
             ValidationError.TEXT_TOO_LONG in validationErrors
         OutlinedTextField(

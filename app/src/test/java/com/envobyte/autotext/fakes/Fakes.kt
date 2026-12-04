@@ -1,11 +1,17 @@
 package com.envobyte.autotext.fakes
 
+import com.envobyte.autotext.domain.gateway.CalendarPreferences
 import com.envobyte.autotext.domain.gateway.SystemCapabilities
+import com.envobyte.autotext.domain.model.HiddenDateRule
+import com.envobyte.autotext.domain.model.ImportantDate
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.SendLog
+import com.envobyte.autotext.domain.repository.HiddenDatesRepository
+import com.envobyte.autotext.domain.repository.ImportantDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
+import com.envobyte.autotext.domain.scheduler.CalendarReminderScheduler
 import com.envobyte.autotext.domain.scheduler.MessageScheduler
 import com.envobyte.autotext.domain.time.TimeProvider
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +79,8 @@ class FakeSystemCapabilities(
     var notificationsEnabled: Boolean = true,
     var batteryUnrestricted: Boolean = true,
     var installed: Set<Platform> = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
+    var contactsPermission: Boolean = true,
+    var calendarPermission: Boolean = true,
 ) : SystemCapabilities {
     override fun isAccessibilityServiceEnabled(): Boolean = accessibilityEnabled
     override fun canScheduleExactAlarms(): Boolean = exactAlarmsEnabled
@@ -80,6 +88,61 @@ class FakeSystemCapabilities(
     override fun areNotificationsEnabled(): Boolean = notificationsEnabled
     override fun isIgnoringBatteryOptimizations(): Boolean = batteryUnrestricted
     override fun installedPlatforms(): Set<Platform> = installed
+    override fun hasContactsPermission(): Boolean = contactsPermission
+    override fun hasCalendarPermission(): Boolean = calendarPermission
+}
+
+class FakeImportantDatesRepository(
+    var dates: List<ImportantDate> = emptyList(),
+) : ImportantDatesRepository {
+    override suspend fun fetchDeviceImportantDates(): List<ImportantDate> = dates
+}
+
+class FakeHiddenDatesRepository : HiddenDatesRepository {
+    private val state = MutableStateFlow<Map<String, HiddenDateRule>>(emptyMap())
+
+    override fun observeAll(): Flow<List<HiddenDateRule>> = state.map { it.values.toList() }
+    override suspend fun getAll(): List<HiddenDateRule> = state.value.values.toList()
+
+    override suspend fun hide(rule: HiddenDateRule) {
+        state.value = state.value + (rule.eventKey to rule)
+    }
+
+    override suspend fun unhide(eventKey: String) {
+        state.value = state.value - eventKey
+    }
+}
+
+class FakeCalendarPreferences(
+    remindersEnabled: Boolean = true,
+) : CalendarPreferences {
+    private val enabledFlow = MutableStateFlow(remindersEnabled)
+    private val markers = linkedSetOf<String>()
+
+    override fun observeRemindersEnabled(): Flow<Boolean> = enabledFlow
+    override suspend fun isRemindersEnabled(): Boolean = enabledFlow.value
+    override suspend fun setRemindersEnabled(enabled: Boolean) {
+        enabledFlow.value = enabled
+    }
+
+    override suspend fun getNotifiedMarkers(): Set<String> = markers.toSet()
+    override suspend fun addNotifiedMarkers(markers: Set<String>) {
+        this.markers.addAll(markers)
+    }
+}
+
+class FakeCalendarReminderScheduler : CalendarReminderScheduler {
+    var scheduledAt: Instant? = null
+    var cancelledCount: Int = 0
+
+    override fun scheduleDailyCheck(at: Instant) {
+        scheduledAt = at
+    }
+
+    override fun cancelDailyCheck() {
+        scheduledAt = null
+        cancelledCount++
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
