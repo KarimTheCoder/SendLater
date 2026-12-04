@@ -1,5 +1,6 @@
 package com.envobyte.autotext.presentation.ui.compose
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -7,6 +8,7 @@ import android.net.Uri
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,24 +66,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.envobyte.autotext.R
+import com.envobyte.autotext.domain.model.GroupColor
+import com.envobyte.autotext.domain.model.GroupIcon
+import com.envobyte.autotext.domain.model.GroupWithMembers
 import com.envobyte.autotext.domain.model.MessageTemplate
+import com.envobyte.autotext.domain.model.PeopleGroup
+import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Relationship
 import com.envobyte.autotext.domain.model.TemplateTone
 import com.envobyte.autotext.domain.model.ValidationError
+import com.envobyte.autotext.domain.usecase.SelectedGroupSummary
 import com.envobyte.autotext.domain.usecase.ValidateMessage
 import com.envobyte.autotext.presentation.ui.components.RelationshipPickerDialog
 import com.envobyte.autotext.presentation.ui.components.formatDate
 import com.envobyte.autotext.presentation.ui.components.formatTime
 import com.envobyte.autotext.presentation.ui.components.platformName
 import com.envobyte.autotext.presentation.ui.components.relationshipLabel
+import com.envobyte.autotext.presentation.ui.groups.toVector
 import com.envobyte.autotext.presentation.ui.theme.AutoTextTheme
 import com.envobyte.autotext.presentation.ui.theme.Dimens
 import java.time.DayOfWeek
@@ -103,7 +117,16 @@ fun ComposeScreen(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         val uri = result.data?.data ?: return@rememberLauncherForActivityResult
-        readPickedContact(context, uri)?.let(viewModel::addRecipient)
+        readPickedContact(context, uri)?.let { recipient ->
+            viewModel.addRecipient(recipient)
+            viewModel.dismissContactPicker()
+        }
+    }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        viewModel.onContactsPermissionResult()
     }
 
     LaunchedEffect(Unit) {
@@ -179,16 +202,67 @@ fun ComposeScreen(
         )
     }
 
+    if (state.showContactPicker) {
+        val existingKeys = remember(state.recipients) {
+            state.recipients.mapTo(hashSetOf()) { viewModel.dedupKeyForRecipient(it) }
+        }
+        ComposeContactPickerDialog(
+            platform = state.platform,
+            activeTab = state.contactPickerTab,
+            hasContactsPermission = state.hasContactsPermission,
+            isLoadingContacts = state.isLoadingContacts,
+            deviceContacts = state.deviceContacts,
+            savedPeople = state.savedPeople,
+            existingDedupKeys = existingKeys,
+            dedupKeyForRecipient = viewModel::dedupKeyForRecipient,
+            onSelectTab = viewModel::selectContactPickerTab,
+            onRequestContactsPermission = {
+                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+            },
+            onPickSingleSystemContact = {
+                val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                contactPicker.launch(intent)
+            },
+            onAddRecipients = { selected ->
+                viewModel.addRecipients(selected)
+                viewModel.dismissContactPicker()
+            },
+            onDismiss = viewModel::dismissContactPicker,
+        )
+    }
+
+    if (state.showGroupPicker) {
+        ComposeGroupPickerDialog(
+            platform = state.platform,
+            availableGroups = state.availableGroups,
+            initialSelectedIds = state.selectedGroupIds,
+            onConfirm = viewModel::applySelectedGroups,
+            onDismiss = viewModel::dismissGroupPicker,
+        )
+    }
+
+    state.inspectingGroupId?.let { targetId ->
+        state.selectedGroupSummaries.firstOrNull { it.groupWithMembers.group.id == targetId }?.let { summary ->
+            GroupMembersReviewDialog(
+                platform = state.platform,
+                summary = summary,
+                onToggleExcluded = { personId -> viewModel.toggleGroupMemberExcluded(targetId, personId) },
+                onRemoveGroup = { viewModel.removeGroup(targetId) },
+                onDismiss = viewModel::dismissGroupInspector,
+            )
+        }
+    }
+
     ComposeScreenContent(
         state = state,
         onBack = onBack,
         onSelectPlatform = viewModel::selectPlatform,
         onRecipientInputChange = viewModel::updateRecipientInput,
         onAddTypedRecipient = viewModel::addTypedRecipient,
-        onPickContact = {
-            val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
-            contactPicker.launch(intent)
-        },
+        onOpenContactPicker = viewModel::openContactPicker,
+        onOpenGroupPicker = viewModel::openGroupPicker,
+        onInspectGroup = viewModel::inspectGroup,
+        onRemoveGroup = viewModel::removeGroup,
         onRemoveRecipient = viewModel::removeRecipient,
         onTextChange = viewModel::updateText,
         onApplyTemplate = viewModel::applyTemplate,
@@ -210,7 +284,10 @@ fun ComposeScreenContent(
     onSelectPlatform: (Platform) -> Unit,
     onRecipientInputChange: (String) -> Unit,
     onAddTypedRecipient: () -> Unit,
-    onPickContact: () -> Unit,
+    onOpenContactPicker: () -> Unit = {},
+    onOpenGroupPicker: () -> Unit = {},
+    onInspectGroup: (Long) -> Unit = {},
+    onRemoveGroup: (Long) -> Unit = {},
     onRemoveRecipient: (Recipient) -> Unit,
     onTextChange: (String) -> Unit,
     onApplyTemplate: (MessageTemplate) -> Unit = {},
@@ -280,12 +357,18 @@ fun ComposeScreenContent(
                 RecipientsSection(
                     platform = state.platform,
                     recipients = state.recipients,
+                    groupSummaries = state.selectedGroupSummaries,
+                    resolvedCount = state.resolvedRecipients.size,
+                    skippedGroupMemberCount = state.skippedGroupMemberCount,
                     input = state.recipientInput,
                     inputInvalid = state.recipientInputInvalid,
                     validationErrors = state.validationErrors,
                     onInputChange = onRecipientInputChange,
                     onAdd = onAddTypedRecipient,
-                    onPickContact = onPickContact,
+                    onOpenContactPicker = onOpenContactPicker,
+                    onOpenGroupPicker = onOpenGroupPicker,
+                    onInspectGroup = onInspectGroup,
+                    onRemoveGroup = onRemoveGroup,
                     onRemove = onRemoveRecipient,
                 )
 
@@ -392,12 +475,18 @@ private fun PlatformSection(
 private fun RecipientsSection(
     platform: Platform,
     recipients: List<Recipient>,
+    groupSummaries: List<SelectedGroupSummary>,
+    resolvedCount: Int,
+    skippedGroupMemberCount: Int,
     input: String,
     inputInvalid: Boolean,
     validationErrors: Set<ValidationError>,
     onInputChange: (String) -> Unit,
     onAdd: () -> Unit,
-    onPickContact: () -> Unit,
+    onOpenContactPicker: () -> Unit,
+    onOpenGroupPicker: () -> Unit,
+    onInspectGroup: (Long) -> Unit,
+    onRemoveGroup: (Long) -> Unit,
     onRemove: (Recipient) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
@@ -428,10 +517,35 @@ private fun RecipientsSection(
             IconButton(onClick = onAdd) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.compose_add_recipient))
             }
-            if (platform.acceptsPhoneNumbers) {
-                IconButton(onClick = onPickContact) {
-                    Icon(Icons.Filled.PersonSearch, contentDescription = stringResource(R.string.compose_pick_contact))
-                }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+        ) {
+            OutlinedButton(
+                onClick = onOpenContactPicker,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PersonSearch,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(Dimens.SpaceXs))
+                Text(stringResource(R.string.compose_choose_contacts))
+            }
+            OutlinedButton(
+                onClick = onOpenGroupPicker,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Groups,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(Dimens.SpaceXs))
+                Text(stringResource(R.string.compose_add_group))
             }
         }
 
@@ -449,11 +563,40 @@ private fun RecipientsSection(
             )
         }
 
-        if (recipients.isNotEmpty()) {
+        if (groupSummaries.isNotEmpty() || recipients.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
                 verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
             ) {
+                groupSummaries.forEach { summary ->
+                    val group = summary.groupWithMembers.group
+                    val countLabel = if (summary.includedCount == summary.eligibleCount && summary.incompatibleCount == 0) {
+                        "${group.name} (${summary.includedCount})"
+                    } else {
+                        "${group.name} (${summary.includedCount}/${summary.groupWithMembers.memberCount})"
+                    }
+                    InputChip(
+                        selected = true,
+                        onClick = { onInspectGroup(group.id) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = group.icon.toVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        label = { Text(countLabel) },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.compose_remove_group_cd, group.name),
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { onRemoveGroup(group.id) },
+                            )
+                        },
+                    )
+                }
                 recipients.forEach { recipient ->
                     InputChip(
                         selected = false,
@@ -471,6 +614,25 @@ private fun RecipientsSection(
                     )
                 }
             }
+        }
+
+        if (groupSummaries.isNotEmpty() || resolvedCount > 1) {
+            val countText = pluralStringResource(R.plurals.compose_recipient_summary, resolvedCount, resolvedCount)
+            val summaryText = if (skippedGroupMemberCount > 0) {
+                stringResource(
+                    R.string.compose_recipient_summary_skipped,
+                    countText,
+                    skippedGroupMemberCount,
+                    platformName(platform),
+                )
+            } else {
+                countText
+            }
+            Text(
+                text = summaryText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -677,6 +839,10 @@ private fun readPickedContact(context: Context, uri: Uri): Recipient? {
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun ComposeScreenPreview() {
+    val now = Instant.parse("2026-12-05T00:00:00Z")
+    val familyGroup = PeopleGroup(1L, "Family", icon = GroupIcon.FAMILY, color = GroupColor.CORAL, createdAt = now)
+    val mom = Person(1L, "Mom", phoneNumber = "+15551112222", createdAt = now)
+    val dad = Person(2L, "Dad", phoneNumber = "+15553334444", createdAt = now)
     AutoTextTheme(dynamicColor = false) {
         ComposeScreenContent(
             state = ComposeUiState(
@@ -684,6 +850,19 @@ private fun ComposeScreenPreview() {
                 platform = Platform.WHATSAPP,
                 installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
                 recipients = listOf(Recipient("+8801712345678", "Alice")),
+                selectedGroupSummaries = listOf(
+                    SelectedGroupSummary(
+                        groupWithMembers = GroupWithMembers(familyGroup, listOf(mom, dad)),
+                        eligibleMembers = listOf(mom, dad),
+                        incompatibleMembers = emptyList(),
+                        excludedMemberIds = emptySet(),
+                    ),
+                ),
+                resolvedRecipients = listOf(
+                    Recipient("+8801712345678", "Alice"),
+                    Recipient("+15551112222", "Mom"),
+                    Recipient("+15553334444", "Dad"),
+                ),
                 text = "Meeting starts in 15 minutes.",
                 recurrenceOption = RecurrenceOption.WEEKLY,
                 weeklyDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
@@ -692,7 +871,6 @@ private fun ComposeScreenPreview() {
             onSelectPlatform = {},
             onRecipientInputChange = {},
             onAddTypedRecipient = {},
-            onPickContact = {},
             onRemoveRecipient = {},
             onTextChange = {},
             onDateClick = {},

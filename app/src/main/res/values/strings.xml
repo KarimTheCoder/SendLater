@@ -113,6 +113,7 @@
     <string name="action_delete">Delete</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_ok">OK</string>
+    <string name="action_done">Done</string>
     <string name="action_back">Back</string>
     <string name="snackbar_resumed_failed">Cannot resume: scheduled time has already passed.</string>
 
@@ -127,6 +128,25 @@
     <string name="compose_recipient_hint_messenger">Profile ID or username</string>
     <string name="compose_add_recipient">Add</string>
     <string name="compose_pick_contact">Contacts</string>
+    <string name="compose_choose_contacts">Contacts</string>
+    <string name="compose_add_group">Add group</string>
+    <string name="compose_contacts_dialog_title">Choose contacts</string>
+    <string name="compose_groups_dialog_title">Add people groups</string>
+    <string name="compose_contacts_messenger_hint">Messenger uses handles instead of phone numbers. Switch to Saved People to select contacts with a Messenger ID.</string>
+    <string name="compose_contacts_switch_saved">View Saved People</string>
+    <string name="compose_saved_empty_for_platform">No saved people have a %1$s address yet.</string>
+    <string name="compose_groups_empty_title">No people groups yet</string>
+    <string name="compose_groups_empty_body">Create groups like Family, Classmates, or Colleagues in the Groups tab to select them here.</string>
+    <string name="compose_group_ready_count">%1$d/%2$d ready for %3$s</string>
+    <string name="compose_group_skipped_header">Skipped — no %1$s address</string>
+    <string name="compose_group_remove">Remove group</string>
+    <string name="compose_remove_group_cd">Remove %1$s group</string>
+    <string name="compose_already_added">Already added</string>
+    <plurals name="compose_recipient_summary">
+        <item quantity="one">Sending to %d recipient</item>
+        <item quantity="other">Sending to %d recipients</item>
+    </plurals>
+    <string name="compose_recipient_summary_skipped">%1$s · %2$d skipped for %3$s</string>
     <string name="compose_remove_recipient_cd">Remove %1$s</string>
     <string name="compose_message_label">Message</string>
     <string name="compose_message_hint">Write your message…</string>

@@ -4,19 +4,27 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.envobyte.autotext.domain.gateway.SystemCapabilities
+import com.envobyte.autotext.domain.model.DeviceContactCandidate
+import com.envobyte.autotext.domain.model.GroupWithMembers
 import com.envobyte.autotext.domain.model.ImportantDateTemplates
 import com.envobyte.autotext.domain.model.MessageDraft
 import com.envobyte.autotext.domain.model.MessageTemplate
 import com.envobyte.autotext.domain.model.OccasionType
+import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Recurrence
 import com.envobyte.autotext.domain.model.Relationship
 import com.envobyte.autotext.domain.model.ValidationError
+import com.envobyte.autotext.domain.repository.DeviceContactsRepository
 import com.envobyte.autotext.domain.time.TimeProvider
 import com.envobyte.autotext.domain.usecase.GetScheduledMessage
+import com.envobyte.autotext.domain.usecase.ObserveGroupsWithMembers
+import com.envobyte.autotext.domain.usecase.ObservePeopleWithGroups
+import com.envobyte.autotext.domain.usecase.ResolveComposeRecipients
 import com.envobyte.autotext.domain.usecase.SaveResult
 import com.envobyte.autotext.domain.usecase.SaveScheduledMessage
+import com.envobyte.autotext.domain.usecase.SelectedGroupSummary
 import com.envobyte.autotext.domain.usecase.ValidateMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,6 +50,11 @@ enum class RecurrenceOption {
     YEARLY,
 }
 
+enum class ComposeContactPickerTab {
+    CONTACTS,
+    SAVED_PEOPLE,
+}
+
 sealed interface ComposeEvent {
     data class Saved(val id: Long) : ComposeEvent
 }
@@ -52,8 +65,22 @@ data class ComposeUiState(
     val platform: Platform = Platform.WHATSAPP,
     val installedPlatforms: Set<Platform> = emptySet(),
     val recipients: List<Recipient> = emptyList(),
+    val availableGroups: List<GroupWithMembers> = emptyList(),
+    val savedPeople: List<Person> = emptyList(),
+    val selectedGroupIds: List<Long> = emptyList(),
+    val excludedMembersByGroup: Map<Long, Set<Long>> = emptyMap(),
+    val selectedGroupSummaries: List<SelectedGroupSummary> = emptyList(),
+    val resolvedRecipients: List<Recipient> = emptyList(),
+    val skippedGroupMemberCount: Int = 0,
     val recipientInput: String = "",
     val recipientInputInvalid: Boolean = false,
+    val hasContactsPermission: Boolean = false,
+    val isLoadingContacts: Boolean = false,
+    val deviceContacts: List<DeviceContactCandidate> = emptyList(),
+    val showContactPicker: Boolean = false,
+    val contactPickerTab: ComposeContactPickerTab = ComposeContactPickerTab.CONTACTS,
+    val showGroupPicker: Boolean = false,
+    val inspectingGroupId: Long? = null,
     val text: String = "",
     val scheduledAt: LocalDateTime = LocalDateTime.now().plusMinutes(15).withSecond(0).withNano(0),
     val zoneId: ZoneId = ZoneId.systemDefault(),
@@ -75,6 +102,10 @@ class ComposeViewModel @Inject constructor(
     private val getScheduledMessage: GetScheduledMessage,
     private val saveScheduledMessage: SaveScheduledMessage,
     private val validateMessage: ValidateMessage,
+    observeGroupsWithMembers: ObserveGroupsWithMembers,
+    observePeopleWithGroups: ObservePeopleWithGroups,
+    private val deviceContactsRepository: DeviceContactsRepository,
+    private val resolveComposeRecipients: ResolveComposeRecipients,
     private val capabilities: SystemCapabilities,
     private val time: TimeProvider,
 ) : ViewModel() {
@@ -96,6 +127,27 @@ class ComposeViewModel @Inject constructor(
     val events: SharedFlow<ComposeEvent> = _events.asSharedFlow()
 
     init {
+        viewModelScope.launch {
+            observeGroupsWithMembers().collect { groups ->
+                val validIds = groups.mapTo(hashSetOf()) { it.group.id }
+                _uiState.update { state ->
+                    val prunedIds = state.selectedGroupIds.filter { it in validIds }
+                    val prunedExcluded = state.excludedMembersByGroup.filterKeys { it in validIds }
+                    recomputeRecipients(
+                        state.copy(
+                            availableGroups = groups,
+                            selectedGroupIds = prunedIds,
+                            excludedMembersByGroup = prunedExcluded,
+                        ),
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            observePeopleWithGroups().collect { people ->
+                _uiState.update { it.copy(savedPeople = people.map { entry -> entry.person }) }
+            }
+        }
         if (messageId > 0L) {
             viewModelScope.launch {
                 val existing = getScheduledMessage(messageId)
@@ -107,18 +159,20 @@ class ComposeViewModel @Inject constructor(
                         existing.anchor
                     }
                     val (option, days) = existing.recurrence.toOption(initialTime.dayOfWeek)
-                    _uiState.update {
-                        it.copy(
-                            editingId = if (duplicate) null else existing.id,
-                            isLoaded = true,
-                            platform = existing.platform,
-                            recipients = existing.recipients,
-                            text = existing.text,
-                            scheduledAt = initialTime,
-                            zoneId = existing.zoneId,
-                            recurrenceOption = option,
-                            weeklyDays = days,
-                            askBeforeSend = existing.askBeforeSend,
+                    _uiState.update { state ->
+                        recomputeRecipients(
+                            state.copy(
+                                editingId = if (duplicate) null else existing.id,
+                                isLoaded = true,
+                                platform = existing.platform,
+                                recipients = existing.recipients,
+                                text = existing.text,
+                                scheduledAt = initialTime,
+                                zoneId = existing.zoneId,
+                                recurrenceOption = option,
+                                weeklyDays = days,
+                                askBeforeSend = existing.askBeforeSend,
+                            ),
                         )
                     }
                 } else {
@@ -133,6 +187,7 @@ class ComposeViewModel @Inject constructor(
         val nowLocal = time.now().atZone(zone).toLocalDateTime().withSecond(0).withNano(0)
         val installed = capabilities.installedPlatforms()
         val defaultPlatform = Platform.entries.firstOrNull { it in installed } ?: Platform.WHATSAPP
+        val hasContactsPermission = capabilities.hasContactsPermission()
 
         val prefillDate = if (messageId <= 0L && prefillDateIso.isNotBlank()) {
             runCatching { LocalDate.parse(prefillDateIso) }.getOrNull()
@@ -157,6 +212,8 @@ class ComposeViewModel @Inject constructor(
                 platform = defaultPlatform,
                 installedPlatforms = installed,
                 recipients = recipients,
+                resolvedRecipients = recipients,
+                hasContactsPermission = hasContactsPermission,
                 text = defaultTemplate.text,
                 scheduledAt = scheduledAt,
                 zoneId = zone,
@@ -175,6 +232,7 @@ class ComposeViewModel @Inject constructor(
             isLoaded = messageId <= 0L,
             platform = defaultPlatform,
             installedPlatforms = installed,
+            hasContactsPermission = hasContactsPermission,
             scheduledAt = defaultTime,
             zoneId = zone,
             weeklyDays = setOf(defaultTime.dayOfWeek),
@@ -182,11 +240,19 @@ class ComposeViewModel @Inject constructor(
     }
 
     fun selectPlatform(platform: Platform) {
-        _uiState.update {
-            it.copy(
-                platform = platform,
-                recipientInputInvalid = false,
-                validationErrors = it.validationErrors - ValidationError.INVALID_RECIPIENT,
+        _uiState.update { state ->
+            val updatedTab = if (state.showContactPicker && !platform.acceptsPhoneNumbers) {
+                ComposeContactPickerTab.SAVED_PEOPLE
+            } else {
+                state.contactPickerTab
+            }
+            recomputeRecipients(
+                state.copy(
+                    platform = platform,
+                    contactPickerTab = updatedTab,
+                    recipientInputInvalid = false,
+                    validationErrors = state.validationErrors - ValidationError.INVALID_RECIPIENT,
+                ),
             )
         }
     }
@@ -207,14 +273,31 @@ class ComposeViewModel @Inject constructor(
     }
 
     fun addRecipient(recipient: Recipient) {
+        addRecipients(listOf(recipient))
+    }
+
+    fun addRecipients(newRecipients: List<Recipient>) {
+        if (newRecipients.isEmpty()) return
         _uiState.update { state ->
-            val exists = state.recipients.any { it.address.equals(recipient.address, ignoreCase = true) }
-            if (exists) {
+            val existingKeys = state.recipients
+                .mapTo(hashSetOf()) { resolveComposeRecipients.recipientDedupKey(it) }
+            val additions = ArrayList<Recipient>(newRecipients.size)
+            for (recipient in newRecipients) {
+                val trimmed = recipient.copy(address = recipient.address.trim())
+                if (trimmed.address.isEmpty()) continue
+                val key = resolveComposeRecipients.recipientDedupKey(trimmed)
+                if (existingKeys.add(key)) {
+                    additions += trimmed
+                }
+            }
+            if (additions.isEmpty()) {
                 state
             } else {
-                state.copy(
-                    recipients = state.recipients + recipient,
-                    validationErrors = state.validationErrors - ValidationError.NO_RECIPIENTS - ValidationError.INVALID_RECIPIENT,
+                recomputeRecipients(
+                    state.copy(
+                        recipients = state.recipients + additions,
+                        validationErrors = state.validationErrors - ValidationError.NO_RECIPIENTS - ValidationError.INVALID_RECIPIENT,
+                    ),
                 )
             }
         }
@@ -222,8 +305,171 @@ class ComposeViewModel @Inject constructor(
 
     fun removeRecipient(recipient: Recipient) {
         _uiState.update { state ->
-            state.copy(recipients = state.recipients.filterNot { it == recipient })
+            recomputeRecipients(state.copy(recipients = state.recipients.filterNot { it == recipient }))
         }
+    }
+
+    fun dedupKeyForRecipient(recipient: Recipient): String =
+        resolveComposeRecipients.recipientDedupKey(recipient)
+
+    fun openContactPicker() {
+        val hasPerm = capabilities.hasContactsPermission()
+        _uiState.update { state ->
+            val defaultTab = if (state.platform.acceptsPhoneNumbers) {
+                ComposeContactPickerTab.CONTACTS
+            } else {
+                ComposeContactPickerTab.SAVED_PEOPLE
+            }
+            state.copy(
+                hasContactsPermission = hasPerm,
+                showContactPicker = true,
+                contactPickerTab = defaultTab,
+            )
+        }
+        if (hasPerm && _uiState.value.platform.acceptsPhoneNumbers && _uiState.value.deviceContacts.isEmpty()) {
+            loadDeviceContacts()
+        }
+    }
+
+    fun dismissContactPicker() {
+        _uiState.update { it.copy(showContactPicker = false) }
+    }
+
+    fun selectContactPickerTab(tab: ComposeContactPickerTab) {
+        _uiState.update { it.copy(contactPickerTab = tab) }
+        val state = _uiState.value
+        if (tab == ComposeContactPickerTab.CONTACTS &&
+            state.hasContactsPermission &&
+            state.platform.acceptsPhoneNumbers &&
+            state.deviceContacts.isEmpty()
+        ) {
+            loadDeviceContacts()
+        }
+    }
+
+    fun onContactsPermissionResult() {
+        val hasPerm = capabilities.hasContactsPermission()
+        _uiState.update { it.copy(hasContactsPermission = hasPerm) }
+        if (hasPerm) {
+            loadDeviceContacts()
+        }
+    }
+
+    fun openGroupPicker() {
+        _uiState.update { it.copy(showGroupPicker = true) }
+    }
+
+    fun dismissGroupPicker() {
+        _uiState.update { it.copy(showGroupPicker = false) }
+    }
+
+    fun applySelectedGroups(groupIds: List<Long>) {
+        _uiState.update { state ->
+            val previouslySelected = state.selectedGroupIds.toSet()
+            val newlyAddedIds = groupIds.filter { it !in previouslySelected }
+            val nextState = recomputeRecipients(
+                state.copy(
+                    selectedGroupIds = groupIds,
+                    excludedMembersByGroup = state.excludedMembersByGroup.filterKeys { it in groupIds },
+                    showGroupPicker = false,
+                    validationErrors = state.validationErrors - ValidationError.NO_RECIPIENTS - ValidationError.INVALID_RECIPIENT,
+                ),
+            )
+            maybeAdaptToneForAddedGroups(nextState, newlyAddedIds)
+        }
+    }
+
+    fun removeGroup(groupId: Long) {
+        _uiState.update { state ->
+            recomputeRecipients(
+                state.copy(
+                    selectedGroupIds = state.selectedGroupIds.filterNot { it == groupId },
+                    excludedMembersByGroup = state.excludedMembersByGroup - groupId,
+                    inspectingGroupId = if (state.inspectingGroupId == groupId) null else state.inspectingGroupId,
+                ),
+            )
+        }
+    }
+
+    fun inspectGroup(groupId: Long) {
+        _uiState.update { it.copy(inspectingGroupId = groupId) }
+    }
+
+    fun dismissGroupInspector() {
+        _uiState.update { it.copy(inspectingGroupId = null) }
+    }
+
+    fun toggleGroupMemberExcluded(groupId: Long, personId: Long) {
+        _uiState.update { state ->
+            val currentExcluded = state.excludedMembersByGroup[groupId].orEmpty()
+            val updatedExcluded = if (personId in currentExcluded) {
+                currentExcluded - personId
+            } else {
+                currentExcluded + personId
+            }
+            val updatedMap = if (updatedExcluded.isEmpty()) {
+                state.excludedMembersByGroup - groupId
+            } else {
+                state.excludedMembersByGroup + (groupId to updatedExcluded)
+            }
+            recomputeRecipients(state.copy(excludedMembersByGroup = updatedMap))
+        }
+    }
+
+    private fun loadDeviceContacts() {
+        _uiState.update { it.copy(isLoadingContacts = true) }
+        viewModelScope.launch {
+            val loaded = deviceContactsRepository.fetchDeviceContacts()
+            _uiState.update { it.copy(deviceContacts = loaded, isLoadingContacts = false) }
+        }
+    }
+
+    private fun recomputeRecipients(state: ComposeUiState): ComposeUiState {
+        val groupsById = state.availableGroups.associateBy { it.group.id }
+        val selectedGroups = state.selectedGroupIds.mapNotNull { groupsById[it] }
+        val resolved = resolveComposeRecipients(
+            platform = state.platform,
+            individualRecipients = state.recipients,
+            selectedGroups = selectedGroups,
+            excludedMemberIdsByGroup = state.excludedMembersByGroup,
+        )
+        return state.copy(
+            selectedGroupSummaries = resolved.groupSummaries,
+            resolvedRecipients = resolved.recipients,
+            skippedGroupMemberCount = resolved.skippedIncompatibleCount,
+        )
+    }
+
+    private fun maybeAdaptToneForAddedGroups(
+        state: ComposeUiState,
+        newlyAddedGroupIds: List<Long>,
+    ): ComposeUiState {
+        val occasion = state.prefillOccasion ?: return state
+        if (state.selectedRelationship != null || newlyAddedGroupIds.isEmpty()) return state
+        val prevTemplateTexts = state.suggestedTemplates.mapTo(hashSetOf()) { it.text }
+        if (state.text.isNotBlank() && state.text !in prevTemplateTexts) return state
+
+        val groupsById = state.availableGroups.associateBy { it.group.id }
+        val inferred = newlyAddedGroupIds
+            .mapNotNull { groupsById[it]?.group?.inferredRelationship() }
+            .firstOrNull()
+            ?: return state
+
+        val updatedTemplates = ImportantDateTemplates.templatesFor(
+            occasion = occasion,
+            personName = state.prefillPersonName,
+            relationship = inferred,
+        )
+        val defaultText = ImportantDateTemplates.defaultTemplateFor(
+            occasion = occasion,
+            personName = state.prefillPersonName,
+            relationship = inferred,
+        ).text
+        return state.copy(
+            selectedRelationship = inferred,
+            suggestedTemplates = updatedTemplates,
+            text = defaultText,
+        )
     }
 
     fun updateText(value: String) {
@@ -314,15 +560,17 @@ class ComposeViewModel @Inject constructor(
         val pendingRecipient = state.recipientInput.trim()
         val combinedRecipients = if (pendingRecipient.isNotEmpty()) {
             val candidate = Recipient(pendingRecipient)
-            if (validateMessage.isValidRecipient(state.platform, candidate) &&
-                state.recipients.none { it.address.equals(candidate.address, ignoreCase = true) }
-            ) {
-                state.recipients + candidate
+            val candidateKey = resolveComposeRecipients.recipientDedupKey(candidate)
+            val alreadyPresent = state.resolvedRecipients.any {
+                resolveComposeRecipients.recipientDedupKey(it) == candidateKey
+            }
+            if (validateMessage.isValidRecipient(state.platform, candidate) && !alreadyPresent) {
+                state.resolvedRecipients + candidate
             } else {
-                state.recipients
+                state.resolvedRecipients
             }
         } else {
-            state.recipients
+            state.resolvedRecipients
         }
 
         val draft = MessageDraft(
@@ -344,7 +592,6 @@ class ComposeViewModel @Inject constructor(
                 is SaveResult.Invalid -> _uiState.update {
                     it.copy(
                         isSaving = false,
-                        recipients = combinedRecipients,
                         validationErrors = result.errors,
                     )
                 }

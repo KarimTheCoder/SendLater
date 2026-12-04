@@ -32,6 +32,7 @@ import com.envobyte.autotext.domain.usecase.RecordSendResult
 import com.envobyte.autotext.domain.usecase.RejectScheduledMessage
 import com.envobyte.autotext.domain.usecase.RemovePersonFromGroup
 import com.envobyte.autotext.domain.usecase.RescheduleAll
+import com.envobyte.autotext.domain.usecase.ResolveComposeRecipients
 import com.envobyte.autotext.domain.usecase.SavePeopleGroup
 import com.envobyte.autotext.domain.usecase.SavePerson
 import com.envobyte.autotext.domain.usecase.SaveScheduledMessage
@@ -141,4 +142,6 @@ object UseCaseModule {
     @Provides
     fun dismissGroupSuggestion(relationshipRepo: RelationshipRepository) =
         DismissGroupSuggestion(relationshipRepo)
+
+    @Provides fun resolveComposeRecipients() = ResolveComposeRecipients()
 }
