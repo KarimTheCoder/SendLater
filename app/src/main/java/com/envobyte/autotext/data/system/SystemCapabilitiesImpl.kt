@@ -1,0 +1,60 @@
+package com.envobyte.autotext.data.system
+
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import com.envobyte.autotext.domain.gateway.SystemCapabilities
+import com.envobyte.autotext.domain.model.Platform
+import com.envobyte.autotext.presentation.automation.SendAccessibilityService
+import com.envobyte.autotext.presentation.automation.packageName
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+
+class SystemCapabilitiesImpl @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+) : SystemCapabilities {
+
+    override fun isAccessibilityServiceEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ) ?: return false
+        val ours = ComponentName(context, SendAccessibilityService::class.java)
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == ours }
+    }
+
+    override fun canScheduleExactAlarms(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    override fun canUseFullScreenIntent(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+    override fun areNotificationsEnabled(): Boolean =
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    override fun isIgnoringBatteryOptimizations(): Boolean =
+        context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+    override fun installedPlatforms(): Set<Platform> =
+        Platform.entries.filter { isInstalled(it.packageName) }.toSet()
+
+    private fun isInstalled(pkg: String): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(pkg, 0)
+        }
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+}

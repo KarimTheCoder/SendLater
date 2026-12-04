@@ -1,0 +1,87 @@
+package com.envobyte.autotext.di
+
+import android.content.Context
+import androidx.room.Room
+import com.envobyte.autotext.data.local.AppDatabase
+import com.envobyte.autotext.data.local.MessageDao
+import com.envobyte.autotext.data.local.SendLogDao
+import com.envobyte.autotext.data.prefs.OnboardingStoreImpl
+import com.envobyte.autotext.data.repository.MessageRepositoryImpl
+import com.envobyte.autotext.data.repository.SendLogRepositoryImpl
+import com.envobyte.autotext.data.scheduler.AlarmMessageScheduler
+import com.envobyte.autotext.data.system.SystemCapabilitiesImpl
+import com.envobyte.autotext.domain.gateway.OnboardingStore
+import com.envobyte.autotext.domain.gateway.SystemCapabilities
+import com.envobyte.autotext.domain.repository.MessageRepository
+import com.envobyte.autotext.domain.repository.SendLogRepository
+import com.envobyte.autotext.domain.scheduler.MessageScheduler
+import com.envobyte.autotext.domain.time.TimeProvider
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.time.Instant
+import java.time.ZoneId
+import javax.inject.Qualifier
+import javax.inject.Singleton
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ApplicationScope
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+
+    @Provides
+    @Singleton
+    fun database(@ApplicationContext context: Context): AppDatabase =
+        Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME).build()
+
+    @Provides
+    fun messageDao(db: AppDatabase): MessageDao = db.messageDao()
+
+    @Provides
+    fun sendLogDao(db: AppDatabase): SendLogDao = db.sendLogDao()
+
+    @Provides
+    @Singleton
+    @ApplicationScope
+    fun applicationScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Provides
+    @Singleton
+    fun timeProvider(): TimeProvider = object : TimeProvider {
+        override fun now(): Instant = Instant.now()
+        override fun zone(): ZoneId = ZoneId.systemDefault()
+    }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class DataBindingsModule {
+    @Binds
+    @Singleton
+    abstract fun messageRepository(impl: MessageRepositoryImpl): MessageRepository
+
+    @Binds
+    @Singleton
+    abstract fun sendLogRepository(impl: SendLogRepositoryImpl): SendLogRepository
+
+    @Binds
+    @Singleton
+    abstract fun scheduler(impl: AlarmMessageScheduler): MessageScheduler
+
+    @Binds
+    @Singleton
+    abstract fun capabilities(impl: SystemCapabilitiesImpl): SystemCapabilities
+
+    @Binds
+    @Singleton
+    abstract fun onboardingStore(impl: OnboardingStoreImpl): OnboardingStore
+}

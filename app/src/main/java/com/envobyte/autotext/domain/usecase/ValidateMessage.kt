@@ -1,0 +1,35 @@
+package com.envobyte.autotext.domain.usecase
+
+import com.envobyte.autotext.domain.model.MessageDraft
+import com.envobyte.autotext.domain.model.Platform
+import com.envobyte.autotext.domain.model.Recipient
+import com.envobyte.autotext.domain.model.ValidationError
+import java.time.Instant
+
+class ValidateMessage {
+
+    operator fun invoke(draft: MessageDraft, now: Instant): Set<ValidationError> = buildSet {
+        if (draft.recipients.isEmpty()) add(ValidationError.NO_RECIPIENTS)
+        if (draft.recipients.any { !isValidRecipient(draft.platform, it) }) add(ValidationError.INVALID_RECIPIENT)
+        if (draft.text.isBlank()) add(ValidationError.EMPTY_TEXT)
+        if (draft.text.length > MAX_TEXT_LENGTH) add(ValidationError.TEXT_TOO_LONG)
+        val fireAt = draft.scheduledAt.atZone(draft.zoneId).toInstant()
+        if (!fireAt.isAfter(now)) add(ValidationError.TIME_IN_PAST)
+    }
+
+    fun isValidRecipient(platform: Platform, recipient: Recipient): Boolean {
+        val address = recipient.address.trim()
+        if (address.isEmpty()) return false
+        return when {
+            platform.acceptsPhoneNumbers && recipient.isPhoneNumber -> true
+            platform.acceptsUsernames -> USERNAME.matches(recipient.username)
+            else -> false
+        }
+    }
+
+    companion object {
+        /** Conservative cap; WhatsApp allows ~65k chars but very long texts are unreliable to paste. */
+        const val MAX_TEXT_LENGTH = 4_000
+        private val USERNAME = Regex("^[A-Za-z0-9._]{3,64}$")
+    }
+}

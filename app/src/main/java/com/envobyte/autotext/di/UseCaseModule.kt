@@ -1,0 +1,66 @@
+package com.envobyte.autotext.di
+
+import com.envobyte.autotext.domain.repository.MessageRepository
+import com.envobyte.autotext.domain.repository.SendLogRepository
+import com.envobyte.autotext.domain.scheduler.MessageScheduler
+import com.envobyte.autotext.domain.time.TimeProvider
+import com.envobyte.autotext.domain.usecase.DeleteScheduledMessage
+import com.envobyte.autotext.domain.usecase.GetScheduledMessage
+import com.envobyte.autotext.domain.usecase.HandleAlarmFired
+import com.envobyte.autotext.domain.usecase.ObserveScheduledMessage
+import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
+import com.envobyte.autotext.domain.usecase.ObserveSendHistory
+import com.envobyte.autotext.domain.usecase.RecordSendResult
+import com.envobyte.autotext.domain.usecase.RejectScheduledMessage
+import com.envobyte.autotext.domain.usecase.RescheduleAll
+import com.envobyte.autotext.domain.usecase.SaveScheduledMessage
+import com.envobyte.autotext.domain.usecase.SetMessagePaused
+import com.envobyte.autotext.domain.usecase.SnoozeScheduledMessage
+import com.envobyte.autotext.domain.usecase.ValidateMessage
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+
+/** Domain use cases are plain Kotlin classes; they are wired here so the domain stays DI-free. */
+@Module
+@InstallIn(SingletonComponent::class)
+object UseCaseModule {
+    @Provides fun validateMessage() = ValidateMessage()
+
+    @Provides
+    fun saveScheduledMessage(repo: MessageRepository, scheduler: MessageScheduler, time: TimeProvider, validate: ValidateMessage) =
+        SaveScheduledMessage(repo, scheduler, time, validate)
+
+    @Provides fun observeScheduledMessages(repo: MessageRepository) = ObserveScheduledMessages(repo)
+    @Provides fun observeScheduledMessage(repo: MessageRepository) = ObserveScheduledMessage(repo)
+    @Provides fun getScheduledMessage(repo: MessageRepository) = GetScheduledMessage(repo)
+    @Provides fun observeSendHistory(logs: SendLogRepository) = ObserveSendHistory(logs)
+
+    @Provides
+    fun deleteScheduledMessage(repo: MessageRepository, scheduler: MessageScheduler) = DeleteScheduledMessage(repo, scheduler)
+
+    @Provides
+    fun setMessagePaused(repo: MessageRepository, scheduler: MessageScheduler, time: TimeProvider) =
+        SetMessagePaused(repo, scheduler, time)
+
+    @Provides
+    fun handleAlarmFired(repo: MessageRepository, scheduler: MessageScheduler, time: TimeProvider) =
+        HandleAlarmFired(repo, scheduler, time)
+
+    @Provides
+    fun recordSendResult(repo: MessageRepository, logs: SendLogRepository, time: TimeProvider) =
+        RecordSendResult(repo, logs, time)
+
+    @Provides
+    fun rescheduleAll(repo: MessageRepository, scheduler: MessageScheduler, record: RecordSendResult, time: TimeProvider) =
+        RescheduleAll(repo, scheduler, record, time)
+
+    @Provides
+    fun snoozeScheduledMessage(repo: MessageRepository, scheduler: MessageScheduler, time: TimeProvider) =
+        SnoozeScheduledMessage(repo, scheduler, time)
+
+    @Provides
+    fun rejectScheduledMessage(repo: MessageRepository, logs: SendLogRepository, time: TimeProvider) =
+        RejectScheduledMessage(repo, logs, time)
+}

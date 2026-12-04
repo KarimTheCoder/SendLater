@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Auto-Text</string>
+    <string name="a11y_service_label">Auto-Text sender</string>
+    <string name="a11y_service_description">Auto-Text uses this service only to tap the Send button in WhatsApp, WhatsApp Business, Telegram or Messenger at the time you scheduled a message. It only works inside those apps, never reads or stores your other screen content, and stays idle when no message is due.</string>
+
+    <!-- Platforms -->
+    <string name="platform_whatsapp">WhatsApp</string>
+    <string name="platform_whatsapp_business">WhatsApp Business</string>
+    <string name="platform_telegram">Telegram</string>
+    <string name="platform_messenger">Messenger</string>
+    <string name="badge_beta">Beta</string>
+    <string name="platform_not_installed">Not installed</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_actions_name">Scheduled message actions</string>
+    <string name="notif_channel_actions_desc">Tap-to-send reminders when automatic sending cannot run</string>
+    <string name="notif_channel_results_name">Send results</string>
+    <string name="notif_channel_results_desc">Delivery confirmations and errors for scheduled messages</string>
+    <string name="notif_channel_alarms_name">Scheduled message alarms</string>
+    <string name="notif_channel_alarms_desc">Full-screen ringing alerts when a scheduled message is ready to send</string>
+    <string name="notif_alarm_title">Scheduled %1$s message to %2$s</string>
+    <string name="notif_tap_to_send_title">Send %1$s message to %2$s</string>
+    <string name="notif_reason_screen_locked">Screen was locked. Tap to open chat and send.</string>
+    <string name="notif_reason_a11y_off">Auto-send service is off. Tap to open chat and send.</string>
+    <string name="notif_reason_auto_failed">Could not auto-send. Tap to open chat and send.</string>
+    <string name="notif_reason_ask_before_send">Ready to send. Tap to open chat.</string>
+    <string name="notif_sent_title">%1$s message sent</string>
+    <string name="notif_partial_or_failed_title">%1$s send finished with issues</string>
+    <plurals name="notif_sent_body">
+        <item quantity="one">Sent to %d recipient</item>
+        <item quantity="other">Sent to %d recipients</item>
+    </plurals>
+    <string name="notif_failed_body">Sent to %1$d of %2$d recipients</string>
+
+    <!-- Statuses & Recurrences -->
+    <string name="status_scheduled">Scheduled</string>
+    <string name="status_sending">Sending</string>
+    <string name="status_sent">Sent</string>
+    <string name="status_failed">Failed</string>
+    <string name="status_needs_action">Needs action</string>
+    <string name="status_rejected">Rejected</string>
+    <string name="status_paused">Paused</string>
+
+    <string name="outcome_sent">Sent</string>
+    <string name="outcome_failed">Failed</string>
+    <string name="outcome_needs_action">Tap to send</string>
+    <string name="outcome_missed">Missed</string>
+    <string name="outcome_rejected">Rejected</string>
+
+    <string name="recurrence_none">One-time</string>
+    <string name="recurrence_daily">Daily</string>
+    <string name="recurrence_weekly">Weekly</string>
+    <string name="recurrence_weekly_days">Weekly (%1$s)</string>
+    <string name="recurrence_monthly">Monthly</string>
+    <string name="recurrence_yearly">Yearly</string>
+
+    <!-- Failure reasons -->
+    <string name="reason_app_not_installed">Target app is not installed</string>
+    <string name="reason_a11y_disabled">Accessibility service was disabled</string>
+    <string name="reason_screen_locked">Device screen was locked</string>
+    <string name="reason_send_button_not_found">Send button was not found on screen</string>
+    <string name="reason_timeout">Timed out waiting for chat to open</string>
+    <string name="reason_invalid_recipient">Recipient format was invalid</string>
+    <string name="reason_device_off">Device was off at scheduled time</string>
+    <string name="reason_unknown">Unknown error</string>
+
+    <!-- Onboarding & Permissions -->
+    <string name="onboarding_title">Set up Auto-Text</string>
+    <string name="onboarding_subtitle">Grant the permissions below so scheduled messages can fire on time and send automatically.</string>
+    <string name="perm_notifications_title">Notifications</string>
+    <string name="perm_notifications_desc">Alerts you if a message needs manual confirmation or fails to send.</string>
+    <string name="perm_exact_alarms_title">Exact alarms</string>
+    <string name="perm_exact_alarms_desc">Triggers scheduled messages at the exact minute you pick.</string>
+    <string name="perm_a11y_title">Auto-send service (Accessibility)</string>
+    <string name="perm_a11y_desc">Taps Send inside WhatsApp, Telegram, or Messenger when a scheduled message is due.</string>
+    <string name="perm_battery_title">Unrestricted battery</string>
+    <string name="perm_battery_desc">Prevents Android from delaying background alarms when the phone is idle.</string>
+    <string name="perm_fsi_title">Full-screen alerts</string>
+    <string name="perm_fsi_desc">Shows the ringing message screen over the lock screen when an alarm fires.</string>
+    <string name="perm_granted">Enabled</string>
+    <string name="perm_needed">Action needed</string>
+    <string name="perm_optional">Recommended</string>
+    <string name="action_enable">Enable</string>
+    <string name="action_configure">Configure</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_skip_for_now">Continue without auto-send</string>
+
+    <!-- Prominent Accessibility Disclosure -->
+    <string name="disclosure_title">Accessibility Service Disclosure</string>
+    <string name="disclosure_body">Auto-Text uses the Android AccessibilityService API solely to automate sending messages you explicitly schedule.\n\n• When you schedule a message, Auto-Text opens the target messenger app and taps the Send button (and fills your scheduled text in Messenger).\n• The service listens only to WhatsApp, WhatsApp Business, Telegram, and Messenger.\n• It stays idle when no scheduled message is due and never reads, records, or transmits your screen content or personal messages.\n• You can disable this service at any time in Android Settings or switch to \"Ask me before sending\" notifications.</string>
+    <string name="disclosure_agree">Agree &amp; Open Settings</string>
+    <string name="disclosure_decline">Not now</string>
+
+    <!-- Home -->
+    <string name="home_tab_scheduled">Scheduled</string>
+    <string name="home_tab_history">History</string>
+    <string name="home_settings_cd">Settings</string>
+    <string name="home_new_message_cd">Schedule message</string>
+    <string name="home_banner_a11y_off">Auto-send service is off. Messages will prompt with a notification until enabled.</string>
+    <string name="home_banner_exact_off">Exact alarms are off. Messages may arrive a few minutes late.</string>
+    <string name="home_banner_fix">Fix setup</string>
+    <string name="home_empty_scheduled_title">No scheduled messages</string>
+    <string name="home_empty_scheduled_body">Tap the + button to schedule a WhatsApp, Telegram, or Messenger text.</string>
+    <string name="home_empty_history_title">No send history yet</string>
+    <string name="home_empty_history_body">Completed and missed deliveries will appear here.</string>
+    <string name="home_pause_cd">Pause schedule</string>
+    <string name="home_resume_cd">Resume schedule</string>
+    <string name="home_delete_cd">Delete message</string>
+    <string name="home_ask_badge">Ask first</string>
+    <string name="dialog_delete_title">Delete scheduled message?</string>
+    <string name="dialog_delete_body">This cancels the upcoming alarm and removes the message and its logs.</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_ok">OK</string>
+    <string name="action_back">Back</string>
+    <string name="snackbar_resumed_failed">Cannot resume: scheduled time has already passed.</string>
+
+    <!-- Compose Screen -->
+    <string name="compose_title_new">Schedule message</string>
+    <string name="compose_title_edit">Edit message</string>
+    <string name="compose_platform_label">Messenger app</string>
+    <string name="compose_messenger_beta_hint">Messenger cannot pre-fill text via link; Auto-Text pastes your text when the chat opens.</string>
+    <string name="compose_recipients_label">Recipients</string>
+    <string name="compose_recipient_hint_phone">Phone number (e.g. +15551234567)</string>
+    <string name="compose_recipient_hint_telegram">Phone or @username</string>
+    <string name="compose_recipient_hint_messenger">Profile ID or username</string>
+    <string name="compose_add_recipient">Add</string>
+    <string name="compose_pick_contact">Contacts</string>
+    <string name="compose_remove_recipient_cd">Remove %1$s</string>
+    <string name="compose_message_label">Message</string>
+    <string name="compose_message_hint">Write your message…</string>
+    <string name="compose_char_count">%1$d / %2$d</string>
+    <string name="compose_when_label">Date &amp; time</string>
+    <string name="compose_repeat_label">Repeat</string>
+    <string name="compose_ask_before_send_title">Ask me before sending</string>
+    <string name="compose_ask_before_send_desc">Posts a tap-to-send notification instead of auto-sending.</string>
+    <string name="compose_save">Save schedule</string>
+
+    <!-- Validation errors -->
+    <string name="err_no_recipients">Add at least one recipient.</string>
+    <string name="err_invalid_recipient">Check the recipient format for this app.</string>
+    <string name="err_empty_text">Enter a message to send.</string>
+    <string name="err_text_too_long">Message exceeds %1$d characters.</string>
+    <string name="err_time_in_past">Pick a date and time in the future.</string>
+
+    <!-- Detail Screen -->
+    <string name="detail_title">Message details</string>
+    <string name="detail_not_found">This message no longer exists.</string>
+    <string name="detail_next_fire">Next send</string>
+    <string name="detail_last_sent">Last sent</string>
+    <string name="detail_never">Never</string>
+    <string name="detail_send_mode_ask">Ask via notification</string>
+    <string name="detail_send_mode_auto">Automatic via Accessibility</string>
+    <string name="detail_send_now">Send now</string>
+    <string name="detail_edit">Edit</string>
+    <string name="detail_duplicate">Duplicate</string>
+    <string name="detail_pause">Pause</string>
+    <string name="detail_resume">Resume</string>
+    <string name="detail_logs_header">Delivery log</string>
+    <string name="detail_logs_empty">No delivery attempts recorded yet.</string>
+    <string name="detail_send_now_queued">Sending now…</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_permissions">Permissions &amp; reliability</string>
+    <string name="settings_section_apps">Detected apps</string>
+    <string name="settings_section_about">Privacy &amp; info</string>
+    <string name="settings_disclosure_row">Accessibility API disclosure</string>
+    <string name="settings_disclosure_row_sub">How Auto-Text uses Android Accessibility</string>
+    <string name="settings_version_row">Version %1$s</string>
+    <string name="settings_installed">Installed</string>
+
+    <!-- Scheduled Alarm Ring Screen -->
+    <string name="alarm_title">Scheduled message ready</string>
+    <string name="alarm_subtitle_locked">Tap Send, then unlock your device to send automatically.</string>
+    <string name="alarm_action_send">Send</string>
+    <string name="alarm_action_snooze">Snooze 5 min</string>
+    <string name="alarm_action_reject">Reject</string>
+    <string name="alarm_unlock_cancelled">Unlock cancelled. Tap Send to unlock and send, or Snooze / Reject.</string>
+    <string name="alarm_loading">Loading scheduled message…</string>
+</resources>
