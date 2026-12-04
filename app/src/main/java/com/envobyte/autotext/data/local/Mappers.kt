@@ -1,8 +1,12 @@
 package com.envobyte.autotext.data.local
 
 import com.envobyte.autotext.domain.model.FailureReason
+import com.envobyte.autotext.domain.model.GroupColor
+import com.envobyte.autotext.domain.model.GroupIcon
 import com.envobyte.autotext.domain.model.HiddenDateRule
 import com.envobyte.autotext.domain.model.MessageStatus
+import com.envobyte.autotext.domain.model.PeopleGroup
+import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Recurrence
@@ -58,6 +62,42 @@ internal fun HiddenDateEntity.toDomain(): HiddenDateRule = HiddenDateRule(
 internal fun HiddenDateRule.toEntity(): HiddenDateEntity = HiddenDateEntity(
     eventKey = eventKey,
     hiddenForYear = hiddenForYear,
+)
+
+internal fun PeopleGroupEntity.toDomain(): PeopleGroup = PeopleGroup(
+    id = id,
+    name = name,
+    note = note,
+    icon = runCatching { GroupIcon.valueOf(icon) }.getOrDefault(GroupIcon.GROUPS),
+    color = runCatching { GroupColor.valueOf(color) }.getOrDefault(GroupColor.BLUE),
+    createdAt = Instant.ofEpochMilli(createdAt),
+)
+
+internal fun PeopleGroup.toEntity(): PeopleGroupEntity = PeopleGroupEntity(
+    id = id,
+    name = name,
+    note = note,
+    icon = icon.name,
+    color = color.name,
+    createdAt = createdAt.toEpochMilli(),
+)
+
+internal fun PersonEntity.toDomain(): Person = Person(
+    id = id,
+    displayName = displayName,
+    phoneNumber = phoneNumber,
+    telegramHandle = telegramHandle,
+    messengerHandle = messengerHandle,
+    createdAt = Instant.ofEpochMilli(createdAt),
+)
+
+internal fun Person.toEntity(): PersonEntity = PersonEntity(
+    id = id,
+    displayName = displayName,
+    phoneNumber = phoneNumber,
+    telegramHandle = telegramHandle,
+    messengerHandle = messengerHandle,
+    createdAt = createdAt.toEpochMilli(),
 )
 
 internal fun SendLogEntity.toDomain(): SendLog = SendLog(

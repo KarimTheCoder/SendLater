@@ -2,17 +2,25 @@ package com.envobyte.autotext.fakes
 
 import com.envobyte.autotext.domain.gateway.CalendarPreferences
 import com.envobyte.autotext.domain.gateway.SystemCapabilities
+import com.envobyte.autotext.domain.model.DeviceContactCandidate
+import com.envobyte.autotext.domain.model.GroupWithMembers
 import com.envobyte.autotext.domain.model.HiddenDateRule
 import com.envobyte.autotext.domain.model.ImportantDate
+import com.envobyte.autotext.domain.model.PeopleGroup
+import com.envobyte.autotext.domain.model.Person
+import com.envobyte.autotext.domain.model.PersonWithGroups
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.SendLog
+import com.envobyte.autotext.domain.repository.DeviceContactsRepository
 import com.envobyte.autotext.domain.repository.HiddenDatesRepository
 import com.envobyte.autotext.domain.repository.ImportantDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
+import com.envobyte.autotext.domain.repository.PeopleGroupRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
 import com.envobyte.autotext.domain.scheduler.CalendarReminderScheduler
 import com.envobyte.autotext.domain.scheduler.MessageScheduler
+import kotlinx.coroutines.flow.combine
 import com.envobyte.autotext.domain.time.TimeProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -143,6 +151,92 @@ class FakeCalendarReminderScheduler : CalendarReminderScheduler {
         scheduledAt = null
         cancelledCount++
     }
+}
+
+class FakePeopleGroupRepository : PeopleGroupRepository {
+    private val groups = MutableStateFlow<Map<Long, PeopleGroup>>(emptyMap())
+    private val people = MutableStateFlow<Map<Long, Person>>(emptyMap())
+    private val memberships = MutableStateFlow<Set<Pair<Long, Long>>>(emptySet())
+    private var nextGroupId = 1L
+    private var nextPersonId = 1L
+
+    override fun observeGroupsWithMembers(): Flow<List<GroupWithMembers>> = combine(
+        groups,
+        people,
+        memberships,
+    ) { gMap, pMap, mSet ->
+        gMap.values.sortedBy { it.name.lowercase() }.map { group ->
+            val members = mSet.filter { it.first == group.id }
+                .mapNotNull { pMap[it.second] }
+                .sortedBy { it.displayName.lowercase() }
+            GroupWithMembers(group = group, members = members)
+        }
+    }
+
+    override fun observeGroup(groupId: Long): Flow<GroupWithMembers?> = combine(
+        groups,
+        people,
+        memberships,
+    ) { gMap, pMap, mSet ->
+        val group = gMap[groupId] ?: return@combine null
+        val members = mSet.filter { it.first == groupId }
+            .mapNotNull { pMap[it.second] }
+            .sortedBy { it.displayName.lowercase() }
+        GroupWithMembers(group = group, members = members)
+    }
+
+    override fun observePeopleWithGroups(): Flow<List<PersonWithGroups>> = combine(
+        people,
+        groups,
+        memberships,
+    ) { pMap, gMap, mSet ->
+        pMap.values.sortedBy { it.displayName.lowercase() }.map { person ->
+            val personGroups = mSet.filter { it.second == person.id }
+                .mapNotNull { gMap[it.first] }
+                .sortedBy { it.name.lowercase() }
+            PersonWithGroups(person = person, groups = personGroups)
+        }
+    }
+
+    override suspend fun getAllPeople(): List<Person> = people.value.values.toList()
+    override suspend fun getGroup(groupId: Long): PeopleGroup? = groups.value[groupId]
+    override suspend fun getPerson(personId: Long): Person? = people.value[personId]
+
+    override suspend fun upsertGroup(group: PeopleGroup): Long {
+        val id = if (group.id == 0L) nextGroupId++ else group.id
+        groups.value = groups.value + (id to group.copy(id = id))
+        return id
+    }
+
+    override suspend fun deleteGroup(groupId: Long) {
+        groups.value = groups.value - groupId
+        memberships.value = memberships.value.filterNot { it.first == groupId }.toSet()
+    }
+
+    override suspend fun upsertPerson(person: Person): Long {
+        val id = if (person.id == 0L) nextPersonId++ else person.id
+        people.value = people.value + (id to person.copy(id = id))
+        return id
+    }
+
+    override suspend fun deletePerson(personId: Long) {
+        people.value = people.value - personId
+        memberships.value = memberships.value.filterNot { it.second == personId }.toSet()
+    }
+
+    override suspend fun addMembersToGroup(groupId: Long, personIds: Collection<Long>) {
+        memberships.value = memberships.value + personIds.map { groupId to it }
+    }
+
+    override suspend fun removeMemberFromGroup(groupId: Long, personId: Long) {
+        memberships.value = memberships.value - (groupId to personId)
+    }
+}
+
+class FakeDeviceContactsRepository(
+    var contacts: List<DeviceContactCandidate> = emptyList(),
+) : DeviceContactsRepository {
+    override suspend fun fetchDeviceContacts(): List<DeviceContactCandidate> = contacts
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

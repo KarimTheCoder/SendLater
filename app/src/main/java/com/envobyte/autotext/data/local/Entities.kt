@@ -56,3 +56,47 @@ data class HiddenDateEntity(
     @PrimaryKey @ColumnInfo(name = "event_key") val eventKey: String,
     @ColumnInfo(name = "hidden_for_year") val hiddenForYear: Int?,
 )
+
+@Entity(tableName = "people_groups")
+data class PeopleGroupEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val note: String?,
+    val icon: String,
+    val color: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+@Entity(tableName = "people")
+data class PersonEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "display_name") val displayName: String,
+    @ColumnInfo(name = "phone_number") val phoneNumber: String?,
+    @ColumnInfo(name = "telegram_handle") val telegramHandle: String?,
+    @ColumnInfo(name = "messenger_handle") val messengerHandle: String?,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+@Entity(
+    tableName = "group_memberships",
+    primaryKeys = ["group_id", "person_id"],
+    foreignKeys = [
+        ForeignKey(
+            entity = PeopleGroupEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["group_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = PersonEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["person_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("group_id"), Index("person_id")],
+)
+data class GroupMembershipEntity(
+    @ColumnInfo(name = "group_id") val groupId: Long,
+    @ColumnInfo(name = "person_id") val personId: Long,
+)

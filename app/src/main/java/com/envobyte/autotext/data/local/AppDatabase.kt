@@ -3,6 +3,7 @@ package com.envobyte.autotext.data.local
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
@@ -58,15 +59,65 @@ interface HiddenDateDao {
     suspend fun delete(eventKey: String)
 }
 
+@Dao
+interface PeopleGroupDao {
+    @Query("SELECT * FROM people_groups ORDER BY name COLLATE NOCASE ASC")
+    fun observeAllGroups(): Flow<List<PeopleGroupEntity>>
+
+    @Query("SELECT * FROM people_groups WHERE id = :groupId")
+    fun observeGroup(groupId: Long): Flow<PeopleGroupEntity?>
+
+    @Query("SELECT * FROM people_groups WHERE id = :groupId")
+    suspend fun getGroup(groupId: Long): PeopleGroupEntity?
+
+    @Query("SELECT * FROM people ORDER BY display_name COLLATE NOCASE ASC")
+    fun observeAllPeople(): Flow<List<PersonEntity>>
+
+    @Query("SELECT * FROM group_memberships")
+    fun observeAllMemberships(): Flow<List<GroupMembershipEntity>>
+
+    @Query("SELECT * FROM people ORDER BY display_name COLLATE NOCASE ASC")
+    suspend fun getAllPeople(): List<PersonEntity>
+
+    @Query("SELECT * FROM people WHERE id = :personId")
+    suspend fun getPerson(personId: Long): PersonEntity?
+
+    @Upsert
+    suspend fun upsertGroup(entity: PeopleGroupEntity): Long
+
+    @Query("DELETE FROM people_groups WHERE id = :groupId")
+    suspend fun deleteGroup(groupId: Long)
+
+    @Upsert
+    suspend fun upsertPerson(entity: PersonEntity): Long
+
+    @Query("DELETE FROM people WHERE id = :personId")
+    suspend fun deletePerson(personId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMemberships(items: List<GroupMembershipEntity>)
+
+    @Query("DELETE FROM group_memberships WHERE group_id = :groupId AND person_id = :personId")
+    suspend fun deleteMembership(groupId: Long, personId: Long)
+}
+
 @Database(
-    entities = [MessageEntity::class, SendLogEntity::class, HiddenDateEntity::class],
-    version = 2,
+    entities = [
+        MessageEntity::class,
+        SendLogEntity::class,
+        HiddenDateEntity::class,
+        PeopleGroupEntity::class,
+        PersonEntity::class,
+        GroupMembershipEntity::class,
+    ],
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun sendLogDao(): SendLogDao
     abstract fun hiddenDateDao(): HiddenDateDao
+    abstract fun peopleGroupDao(): PeopleGroupDao
 
     companion object {
         const val NAME = "autotext.db"
@@ -82,6 +133,52 @@ abstract class AppDatabase : RoomDatabase() {
                         PRIMARY KEY(`event_key`)
                     )
                     """.trimIndent(),
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `people_groups` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `note` TEXT,
+                        `icon` TEXT NOT NULL,
+                        `color` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `people` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `display_name` TEXT NOT NULL,
+                        `phone_number` TEXT,
+                        `telegram_handle` TEXT,
+                        `messenger_handle` TEXT,
+                        `created_at` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `group_memberships` (
+                        `group_id` INTEGER NOT NULL,
+                        `person_id` INTEGER NOT NULL,
+                        PRIMARY KEY(`group_id`, `person_id`),
+                        FOREIGN KEY(`group_id`) REFERENCES `people_groups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`person_id`) REFERENCES `people`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_group_memberships_group_id` ON `group_memberships` (`group_id`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_group_memberships_person_id` ON `group_memberships` (`person_id`)",
                 )
             }
         }

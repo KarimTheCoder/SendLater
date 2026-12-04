@@ -1,17 +1,25 @@
 package com.envobyte.autotext.data.repository
 
+import com.envobyte.autotext.data.local.GroupMembershipEntity
 import com.envobyte.autotext.data.local.HiddenDateDao
 import com.envobyte.autotext.data.local.MessageDao
+import com.envobyte.autotext.data.local.PeopleGroupDao
 import com.envobyte.autotext.data.local.SendLogDao
 import com.envobyte.autotext.data.local.toDomain
 import com.envobyte.autotext.data.local.toEntity
+import com.envobyte.autotext.domain.model.GroupWithMembers
 import com.envobyte.autotext.domain.model.HiddenDateRule
+import com.envobyte.autotext.domain.model.PeopleGroup
+import com.envobyte.autotext.domain.model.Person
+import com.envobyte.autotext.domain.model.PersonWithGroups
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.SendLog
 import com.envobyte.autotext.domain.repository.HiddenDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
+import com.envobyte.autotext.domain.repository.PeopleGroupRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -53,4 +61,81 @@ class HiddenDatesRepositoryImpl @Inject constructor(
     override suspend fun hide(rule: HiddenDateRule) = dao.upsert(rule.toEntity())
 
     override suspend fun unhide(eventKey: String) = dao.delete(eventKey)
+}
+
+class PeopleGroupRepositoryImpl @Inject constructor(
+    private val dao: PeopleGroupDao,
+) : PeopleGroupRepository {
+
+    override fun observeGroupsWithMembers(): Flow<List<GroupWithMembers>> = combine(
+        dao.observeAllGroups(),
+        dao.observeAllPeople(),
+        dao.observeAllMemberships(),
+    ) { groups, people, memberships ->
+        val peopleById = people.associate { it.id to it.toDomain() }
+        val membersByGroup = memberships.groupBy(GroupMembershipEntity::groupId) { it.personId }
+        groups.map { groupEntity ->
+            val members = membersByGroup[groupEntity.id].orEmpty()
+                .mapNotNull { peopleById[it] }
+                .sortedBy { it.displayName.lowercase() }
+            GroupWithMembers(group = groupEntity.toDomain(), members = members)
+        }
+    }
+
+    override fun observeGroup(groupId: Long): Flow<GroupWithMembers?> = combine(
+        dao.observeGroup(groupId),
+        dao.observeAllPeople(),
+        dao.observeAllMemberships(),
+    ) { groupEntity, people, memberships ->
+        groupEntity ?: return@combine null
+        val peopleById = people.associate { it.id to it.toDomain() }
+        val members = memberships
+            .filter { it.groupId == groupId }
+            .mapNotNull { peopleById[it.personId] }
+            .sortedBy { it.displayName.lowercase() }
+        GroupWithMembers(group = groupEntity.toDomain(), members = members)
+    }
+
+    override fun observePeopleWithGroups(): Flow<List<PersonWithGroups>> = combine(
+        dao.observeAllPeople(),
+        dao.observeAllGroups(),
+        dao.observeAllMemberships(),
+    ) { people, groups, memberships ->
+        val groupsById = groups.associate { it.id to it.toDomain() }
+        val groupIdsByPerson = memberships.groupBy(GroupMembershipEntity::personId) { it.groupId }
+        people.map { personEntity ->
+            val personGroups = groupIdsByPerson[personEntity.id].orEmpty()
+                .mapNotNull { groupsById[it] }
+                .sortedBy { it.name.lowercase() }
+            PersonWithGroups(person = personEntity.toDomain(), groups = personGroups)
+        }
+    }
+
+    override suspend fun getAllPeople(): List<Person> = dao.getAllPeople().map { it.toDomain() }
+
+    override suspend fun getGroup(groupId: Long): PeopleGroup? = dao.getGroup(groupId)?.toDomain()
+
+    override suspend fun getPerson(personId: Long): Person? = dao.getPerson(personId)?.toDomain()
+
+    override suspend fun upsertGroup(group: PeopleGroup): Long {
+        val rowId = dao.upsertGroup(group.toEntity())
+        return if (group.id != 0L) group.id else rowId
+    }
+
+    override suspend fun deleteGroup(groupId: Long) = dao.deleteGroup(groupId)
+
+    override suspend fun upsertPerson(person: Person): Long {
+        val rowId = dao.upsertPerson(person.toEntity())
+        return if (person.id != 0L) person.id else rowId
+    }
+
+    override suspend fun deletePerson(personId: Long) = dao.deletePerson(personId)
+
+    override suspend fun addMembersToGroup(groupId: Long, personIds: Collection<Long>) {
+        if (personIds.isEmpty()) return
+        dao.insertMemberships(personIds.distinct().map { personId -> GroupMembershipEntity(groupId, personId) })
+    }
+
+    override suspend fun removeMemberFromGroup(groupId: Long, personId: Long) =
+        dao.deleteMembership(groupId, personId)
 }

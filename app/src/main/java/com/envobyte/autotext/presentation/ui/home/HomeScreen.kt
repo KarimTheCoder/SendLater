@@ -21,7 +21,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -38,12 +41,12 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -74,6 +77,7 @@ import com.envobyte.autotext.domain.model.SendOutcome
 import com.envobyte.autotext.presentation.ui.calendar.CalendarTab
 import com.envobyte.autotext.presentation.ui.calendar.ComposePrefill
 import com.envobyte.autotext.presentation.ui.components.MessageStatusChip
+import com.envobyte.autotext.presentation.ui.groups.GroupsTab
 import com.envobyte.autotext.presentation.ui.components.PlatformBadge
 import com.envobyte.autotext.presentation.ui.components.SendOutcomeChip
 import com.envobyte.autotext.presentation.ui.components.failureReasonLabel
@@ -92,6 +96,7 @@ fun HomeScreen(
     onSettingsClick: () -> Unit,
     onFixSetupClick: () -> Unit,
     onOpenComposePrefill: (ComposePrefill) -> Unit = {},
+    onGroupClick: (Long) -> Unit = {},
     initialTab: HomeTab = HomeTab.SCHEDULED,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -156,6 +161,9 @@ fun HomeScreen(
                 onOpenScheduledMessage = onMessageClick,
             )
         },
+        groupsContent = {
+            GroupsTab(onGroupClick = onGroupClick)
+        },
     )
 }
 
@@ -173,6 +181,7 @@ fun HomeScreenContent(
     onFixSetupClick: () -> Unit,
     modifier: Modifier = Modifier,
     calendarContent: @Composable () -> Unit = {},
+    groupsContent: @Composable () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -190,12 +199,42 @@ fun HomeScreenContent(
                 },
             )
         },
-        floatingActionButton = {
-            FloatingActionButton(onClick = onNewMessage) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.home_new_message_cd),
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = state.selectedTab == HomeTab.SCHEDULED,
+                    onClick = { onSelectTab(HomeTab.SCHEDULED) },
+                    icon = { Icon(Icons.Filled.Schedule, contentDescription = null) },
+                    label = { Text(stringResource(R.string.home_tab_scheduled)) },
                 )
+                NavigationBarItem(
+                    selected = state.selectedTab == HomeTab.CALENDAR,
+                    onClick = { onSelectTab(HomeTab.CALENDAR) },
+                    icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null) },
+                    label = { Text(stringResource(R.string.home_tab_calendar)) },
+                )
+                NavigationBarItem(
+                    selected = state.selectedTab == HomeTab.GROUPS,
+                    onClick = { onSelectTab(HomeTab.GROUPS) },
+                    icon = { Icon(Icons.Filled.Groups, contentDescription = null) },
+                    label = { Text(stringResource(R.string.home_tab_groups)) },
+                )
+                NavigationBarItem(
+                    selected = state.selectedTab == HomeTab.HISTORY,
+                    onClick = { onSelectTab(HomeTab.HISTORY) },
+                    icon = { Icon(Icons.Filled.History, contentDescription = null) },
+                    label = { Text(stringResource(R.string.home_tab_history)) },
+                )
+            }
+        },
+        floatingActionButton = {
+            if (state.selectedTab != HomeTab.GROUPS) {
+                FloatingActionButton(onClick = onNewMessage) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.home_new_message_cd),
+                    )
+                }
             }
         },
     ) { padding ->
@@ -204,24 +243,6 @@ fun HomeScreenContent(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            PrimaryTabRow(selectedTabIndex = state.selectedTab.ordinal) {
-                Tab(
-                    selected = state.selectedTab == HomeTab.SCHEDULED,
-                    onClick = { onSelectTab(HomeTab.SCHEDULED) },
-                    text = { Text(stringResource(R.string.home_tab_scheduled)) },
-                )
-                Tab(
-                    selected = state.selectedTab == HomeTab.CALENDAR,
-                    onClick = { onSelectTab(HomeTab.CALENDAR) },
-                    text = { Text(stringResource(R.string.home_tab_calendar)) },
-                )
-                Tab(
-                    selected = state.selectedTab == HomeTab.HISTORY,
-                    onClick = { onSelectTab(HomeTab.HISTORY) },
-                    text = { Text(stringResource(R.string.home_tab_history)) },
-                )
-            }
-
             if (state.isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -249,6 +270,7 @@ fun HomeScreenContent(
                             onRequestDelete = onRequestDelete,
                         )
                         HomeTab.CALENDAR -> calendarContent()
+                        HomeTab.GROUPS -> groupsContent()
                         HomeTab.HISTORY -> HistoryList(
                             history = state.history,
                             columns = columns,

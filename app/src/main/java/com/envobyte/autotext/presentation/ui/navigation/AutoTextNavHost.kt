@@ -25,6 +25,7 @@ import com.envobyte.autotext.domain.gateway.OnboardingStore
 import com.envobyte.autotext.presentation.ui.calendar.ComposePrefill
 import com.envobyte.autotext.presentation.ui.compose.ComposeScreen
 import com.envobyte.autotext.presentation.ui.detail.DetailScreen
+import com.envobyte.autotext.presentation.ui.groups.GroupDetailScreen
 import com.envobyte.autotext.presentation.ui.home.HomeScreen
 import com.envobyte.autotext.presentation.ui.home.HomeTab
 import com.envobyte.autotext.presentation.ui.onboarding.OnboardingScreen
@@ -48,6 +49,7 @@ object Routes {
     const val COMPOSE =
         "compose?messageId={messageId}&duplicate={duplicate}&eventKey={eventKey}&recipientAddress={recipientAddress}&recipientName={recipientName}&dateIso={dateIso}&occasion={occasion}&personName={personName}"
     const val DETAIL = "detail/{messageId}"
+    const val GROUP_DETAIL = "groups/{groupId}"
     const val SETTINGS = "settings"
 
     fun home(tab: HomeTab = HomeTab.SCHEDULED): String = "home?tab=${tab.name}"
@@ -65,6 +67,7 @@ object Routes {
     }
 
     fun detail(id: Long): String = "detail/$id"
+    fun groupDetail(groupId: Long): String = "groups/$groupId"
 
     private fun encode(value: String): String = Uri.encode(value)
 }
@@ -161,6 +164,7 @@ fun AutoTextNavHost(
                 onSettingsClick = { navController.navigate(Routes.SETTINGS) },
                 onFixSetupClick = { navController.navigate(Routes.ONBOARDING) },
                 onOpenComposePrefill = { prefill -> navController.navigate(Routes.composeFromEvent(prefill)) },
+                onGroupClick = { groupId -> navController.navigate(Routes.groupDetail(groupId)) },
             )
         }
 
@@ -224,6 +228,15 @@ fun AutoTextNavHost(
                 onEdit = { id -> navController.navigate(Routes.composeEdit(id)) },
                 onDuplicate = { id -> navController.navigate(Routes.composeDuplicate(id)) },
             )
+        }
+
+        composable(
+            route = Routes.GROUP_DETAIL,
+            arguments = listOf(
+                navArgument("groupId") { type = NavType.LongType },
+            ),
+        ) {
+            GroupDetailScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.SETTINGS) {

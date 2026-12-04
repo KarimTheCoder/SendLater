@@ -4,25 +4,38 @@ import com.envobyte.autotext.domain.gateway.CalendarPreferences
 import com.envobyte.autotext.domain.repository.HiddenDatesRepository
 import com.envobyte.autotext.domain.repository.ImportantDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
+import com.envobyte.autotext.domain.repository.PeopleGroupRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
 import com.envobyte.autotext.domain.scheduler.MessageScheduler
 import com.envobyte.autotext.domain.time.TimeProvider
+import com.envobyte.autotext.domain.usecase.AddExistingPeopleToGroup
 import com.envobyte.autotext.domain.usecase.BuildUpcomingImportantDates
+import com.envobyte.autotext.domain.usecase.DeletePeopleGroup
+import com.envobyte.autotext.domain.usecase.DeletePerson
 import com.envobyte.autotext.domain.usecase.DeleteScheduledMessage
 import com.envobyte.autotext.domain.usecase.FindDueCalendarReminders
 import com.envobyte.autotext.domain.usecase.GetScheduledMessage
 import com.envobyte.autotext.domain.usecase.HandleAlarmFired
+import com.envobyte.autotext.domain.usecase.ImportContactsToGroup
 import com.envobyte.autotext.domain.usecase.ManageHiddenDates
+import com.envobyte.autotext.domain.usecase.ObserveGroupDetail
+import com.envobyte.autotext.domain.usecase.ObserveGroupsWithMembers
+import com.envobyte.autotext.domain.usecase.ObservePeopleWithGroups
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessage
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
 import com.envobyte.autotext.domain.usecase.ObserveSendHistory
 import com.envobyte.autotext.domain.usecase.RecordSendResult
 import com.envobyte.autotext.domain.usecase.RejectScheduledMessage
+import com.envobyte.autotext.domain.usecase.RemovePersonFromGroup
 import com.envobyte.autotext.domain.usecase.RescheduleAll
+import com.envobyte.autotext.domain.usecase.SavePeopleGroup
+import com.envobyte.autotext.domain.usecase.SavePerson
 import com.envobyte.autotext.domain.usecase.SaveScheduledMessage
 import com.envobyte.autotext.domain.usecase.SetMessagePaused
 import com.envobyte.autotext.domain.usecase.SnoozeScheduledMessage
 import com.envobyte.autotext.domain.usecase.ValidateMessage
+import com.envobyte.autotext.domain.usecase.ValidatePeopleGroup
+import com.envobyte.autotext.domain.usecase.ValidatePerson
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -84,4 +97,28 @@ object UseCaseModule {
         prefs: CalendarPreferences,
         time: TimeProvider,
     ) = FindDueCalendarReminders(datesRepo, messageRepo, hiddenRepo, buildUpcoming, prefs, time)
+
+    @Provides fun validatePeopleGroup() = ValidatePeopleGroup()
+    @Provides fun validatePerson() = ValidatePerson()
+    @Provides fun observeGroupsWithMembers(repo: PeopleGroupRepository) = ObserveGroupsWithMembers(repo)
+    @Provides fun observeGroupDetail(repo: PeopleGroupRepository) = ObserveGroupDetail(repo)
+    @Provides fun observePeopleWithGroups(repo: PeopleGroupRepository) = ObservePeopleWithGroups(repo)
+
+    @Provides
+    fun savePeopleGroup(repo: PeopleGroupRepository, validate: ValidatePeopleGroup, time: TimeProvider) =
+        SavePeopleGroup(repo, validate, time)
+
+    @Provides fun deletePeopleGroup(repo: PeopleGroupRepository) = DeletePeopleGroup(repo)
+
+    @Provides
+    fun savePerson(repo: PeopleGroupRepository, validate: ValidatePerson, time: TimeProvider) =
+        SavePerson(repo, validate, time)
+
+    @Provides
+    fun importContactsToGroup(repo: PeopleGroupRepository, time: TimeProvider) =
+        ImportContactsToGroup(repo, time)
+
+    @Provides fun addExistingPeopleToGroup(repo: PeopleGroupRepository) = AddExistingPeopleToGroup(repo)
+    @Provides fun removePersonFromGroup(repo: PeopleGroupRepository) = RemovePersonFromGroup(repo)
+    @Provides fun deletePerson(repo: PeopleGroupRepository) = DeletePerson(repo)
 }

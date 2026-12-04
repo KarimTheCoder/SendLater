@@ -77,6 +77,9 @@ class HomeViewModelTest {
             assertFalse(initial.accessibilityEnabled)
             assertEquals(listOf(sample), initial.messages)
 
+            vm.selectTab(HomeTab.GROUPS)
+            assertEquals(HomeTab.GROUPS, awaitItem().selectedTab)
+
             vm.selectTab(HomeTab.HISTORY)
             assertEquals(HomeTab.HISTORY, awaitItem().selectedTab)
 
