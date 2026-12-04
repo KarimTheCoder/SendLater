@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
@@ -38,6 +39,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,18 +67,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.envobyte.autotext.R
 import com.envobyte.autotext.domain.model.GroupColor
 import com.envobyte.autotext.domain.model.GroupIcon
 import com.envobyte.autotext.domain.model.GroupPreset
 import com.envobyte.autotext.domain.model.GroupPresets
+import com.envobyte.autotext.domain.model.GroupSuggestion
 import com.envobyte.autotext.domain.model.GroupValidationError
 import com.envobyte.autotext.domain.model.GroupWithMembers
 import com.envobyte.autotext.domain.model.PeopleGroup
 import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.PersonValidationError
 import com.envobyte.autotext.domain.model.PersonWithGroups
+import com.envobyte.autotext.domain.model.Relationship
+import com.envobyte.autotext.presentation.ui.components.relationshipLabel
 import com.envobyte.autotext.presentation.ui.theme.AutoTextTheme
 import com.envobyte.autotext.presentation.ui.theme.Dimens
 import java.time.Instant
@@ -88,6 +94,11 @@ fun GroupsTab(
     viewModel: GroupsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshSuggestions()
+        onPauseOrDispose { }
+    }
 
     state.groupEditor?.let { editor ->
         GroupEditorDialog(
@@ -132,6 +143,9 @@ fun GroupsTab(
                         errors = it.errors - PersonValidationError.INVALID_MESSENGER - PersonValidationError.NO_CONTACT_METHOD,
                     )
                 }
+            },
+            onSelectRelationship = { rel ->
+                viewModel.updatePersonEditor { it.copy(relationship = rel) }
             },
             onSave = viewModel::saveEditedPerson,
             onDismiss = viewModel::dismissPersonEditor,
@@ -192,6 +206,8 @@ fun GroupsTab(
         onNewPersonClick = viewModel::openNewPerson,
         onEditPersonClick = viewModel::openEditPerson,
         onDeletePersonClick = viewModel::requestDeletePerson,
+        onAcceptSuggestion = viewModel::acceptSuggestion,
+        onDismissSuggestion = viewModel::dismissSuggestion,
         modifier = modifier,
     )
 }
@@ -211,6 +227,8 @@ fun GroupsTabContent(
     onEditPersonClick: (Person) -> Unit,
     onDeletePersonClick: (Person) -> Unit,
     modifier: Modifier = Modifier,
+    onAcceptSuggestion: (GroupSuggestion) -> Unit = {},
+    onDismissSuggestion: (GroupSuggestion) -> Unit = {},
 ) {
     if (state.isLoading) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -269,6 +287,15 @@ fun GroupsTabContent(
 
                 when (state.section) {
                     GroupsSection.GROUPS -> {
+                        if (state.suggestions.isNotEmpty() && state.query.isBlank()) {
+                            item("group_suggestions") {
+                                SuggestedGroupsReviewCard(
+                                    suggestions = state.suggestions,
+                                    onAccept = onAcceptSuggestion,
+                                    onDismiss = onDismissSuggestion,
+                                )
+                            }
+                        }
                         if (state.allGroupsCount == 0) {
                             item("groups_empty") {
                                 GroupsEmptyWithPresets(onPresetClick = onPresetClick)
@@ -610,9 +637,79 @@ internal fun PersonChannelPills(person: Person) {
         horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
         verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
     ) {
+        person.relationship?.let { rel ->
+            Surface(
+                shape = RoundedCornerShape(Dimens.SpaceSm),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+            ) {
+                Text(
+                    text = relationshipLabel(rel),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.padding(horizontal = Dimens.SpaceSm, vertical = Dimens.SpaceXs),
+                )
+            }
+        }
         person.phoneNumber?.let { ReadinessPill(it) }
         person.telegramHandle?.let { ReadinessPill("TG: $it") }
         person.messengerHandle?.let { ReadinessPill("Msg: $it") }
+    }
+}
+
+@Composable
+private fun SuggestedGroupsReviewCard(
+    suggestions: List<GroupSuggestion>,
+    onAccept: (GroupSuggestion) -> Unit,
+    onDismiss: (GroupSuggestion) -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(
+            modifier = Modifier.padding(Dimens.SpaceMd),
+            verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+        ) {
+            Text(
+                text = stringResource(R.string.groups_suggestions_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            suggestions.take(5).forEach { suggestion ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = suggestion.displayName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.groups_suggestion_sub,
+                                relationshipLabel(suggestion.relationship),
+                                suggestion.targetPreset.name,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { onAccept(suggestion) }) {
+                        Text(stringResource(R.string.groups_action_add))
+                    }
+                    IconButton(onClick = { onDismiss(suggestion) }) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.calendar_dismiss_suggestion_cd),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -760,6 +857,7 @@ internal fun GroupEditorDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PersonEditorDialog(
     state: PersonEditorState,
@@ -769,6 +867,7 @@ internal fun PersonEditorDialog(
     onMessengerChange: (String) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
+    onSelectRelationship: (Relationship?) -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -834,6 +933,24 @@ internal fun PersonEditorDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
+                }
+                Text(
+                    text = stringResource(R.string.person_field_relationship),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = Dimens.SpaceXs),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+                ) {
+                    val options: List<Relationship?> = listOf(null) + Relationship.entries
+                    options.forEach { rel ->
+                        FilterChip(
+                            selected = state.relationship == rel,
+                            onClick = { onSelectRelationship(rel) },
+                            label = { Text(relationshipLabel(rel)) },
+                        )
+                    }
                 }
             }
         },

@@ -8,12 +8,14 @@ import com.envobyte.autotext.data.local.AppDatabase
 import com.envobyte.autotext.data.local.HiddenDateDao
 import com.envobyte.autotext.data.local.MessageDao
 import com.envobyte.autotext.data.local.PeopleGroupDao
+import com.envobyte.autotext.data.local.RelationshipDao
 import com.envobyte.autotext.data.local.SendLogDao
 import com.envobyte.autotext.data.prefs.CalendarPreferencesImpl
 import com.envobyte.autotext.data.prefs.OnboardingStoreImpl
 import com.envobyte.autotext.data.repository.HiddenDatesRepositoryImpl
 import com.envobyte.autotext.data.repository.MessageRepositoryImpl
 import com.envobyte.autotext.data.repository.PeopleGroupRepositoryImpl
+import com.envobyte.autotext.data.repository.RelationshipRepositoryImpl
 import com.envobyte.autotext.data.repository.SendLogRepositoryImpl
 import com.envobyte.autotext.data.scheduler.AlarmCalendarReminderScheduler
 import com.envobyte.autotext.data.scheduler.AlarmMessageScheduler
@@ -26,6 +28,7 @@ import com.envobyte.autotext.domain.repository.HiddenDatesRepository
 import com.envobyte.autotext.domain.repository.ImportantDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
 import com.envobyte.autotext.domain.repository.PeopleGroupRepository
+import com.envobyte.autotext.domain.repository.RelationshipRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
 import com.envobyte.autotext.domain.scheduler.CalendarReminderScheduler
 import com.envobyte.autotext.domain.scheduler.MessageScheduler
@@ -56,7 +59,7 @@ object DatabaseModule {
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
             .build()
 
     @Provides
@@ -70,6 +73,9 @@ object DatabaseModule {
 
     @Provides
     fun peopleGroupDao(db: AppDatabase): PeopleGroupDao = db.peopleGroupDao()
+
+    @Provides
+    fun relationshipDao(db: AppDatabase): RelationshipDao = db.relationshipDao()
 
     @Provides
     @Singleton
@@ -130,4 +136,8 @@ abstract class DataBindingsModule {
     @Binds
     @Singleton
     abstract fun deviceContactsRepository(impl: DeviceContactsRepositoryImpl): DeviceContactsRepository
+
+    @Binds
+    @Singleton
+    abstract fun relationshipRepository(impl: RelationshipRepositoryImpl): RelationshipRepository
 }

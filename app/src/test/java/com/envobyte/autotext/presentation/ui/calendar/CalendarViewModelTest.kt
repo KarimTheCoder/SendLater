@@ -3,17 +3,28 @@ package com.envobyte.autotext.presentation.ui.calendar
 import app.cash.turbine.test
 import app.cash.turbine.turbineScope
 import com.envobyte.autotext.domain.model.DateSource
+import com.envobyte.autotext.domain.model.DetectedRelationship
 import com.envobyte.autotext.domain.model.ImportantDate
 import com.envobyte.autotext.domain.model.OccasionType
 import com.envobyte.autotext.domain.model.PhoneOption
+import com.envobyte.autotext.domain.model.Relationship
+import com.envobyte.autotext.domain.model.RelationshipConfidence
+import com.envobyte.autotext.domain.model.RelationshipSource
+import com.envobyte.autotext.domain.usecase.AcceptGroupSuggestion
 import com.envobyte.autotext.domain.usecase.BuildUpcomingImportantDates
+import com.envobyte.autotext.domain.usecase.DismissGroupSuggestion
 import com.envobyte.autotext.domain.usecase.ManageHiddenDates
+import com.envobyte.autotext.domain.usecase.ObserveGroupsWithMembers
+import com.envobyte.autotext.domain.usecase.ObservePeopleWithGroups
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
+import com.envobyte.autotext.domain.usecase.SetRelationshipOverride
 import com.envobyte.autotext.fakes.FakeCalendarPreferences
 import com.envobyte.autotext.fakes.FakeCalendarReminderScheduler
 import com.envobyte.autotext.fakes.FakeHiddenDatesRepository
 import com.envobyte.autotext.fakes.FakeImportantDatesRepository
 import com.envobyte.autotext.fakes.FakeMessageRepository
+import com.envobyte.autotext.fakes.FakePeopleGroupRepository
+import com.envobyte.autotext.fakes.FakeRelationshipRepository
 import com.envobyte.autotext.fakes.FakeSystemCapabilities
 import com.envobyte.autotext.fakes.FakeTime
 import com.envobyte.autotext.fakes.MainDispatcherRule
@@ -63,6 +74,8 @@ class CalendarViewModelTest {
     private val datesRepo = FakeImportantDatesRepository(listOf(alex, saraMultiPhone))
     private val hiddenRepo = FakeHiddenDatesRepository()
     private val messageRepo = FakeMessageRepository()
+    private val groupRepo = FakePeopleGroupRepository()
+    private val relRepo = FakeRelationshipRepository()
     private val prefs = FakeCalendarPreferences(remindersEnabled = true)
     private val scheduler = FakeCalendarReminderScheduler()
     private val capabilities = FakeSystemCapabilities(contactsPermission = true, calendarPermission = true)
@@ -71,8 +84,14 @@ class CalendarViewModelTest {
         importantDatesRepository = datesRepo,
         hiddenDatesRepository = hiddenRepo,
         observeScheduledMessages = ObserveScheduledMessages(messageRepo),
+        observePeopleWithGroups = ObservePeopleWithGroups(groupRepo),
+        observeGroupsWithMembers = ObserveGroupsWithMembers(groupRepo),
+        relationshipRepository = relRepo,
         buildUpcoming = BuildUpcomingImportantDates(),
         manageHiddenDates = ManageHiddenDates(hiddenRepo),
+        setRelationshipOverride = SetRelationshipOverride(relRepo, groupRepo),
+        acceptGroupSuggestion = AcceptGroupSuggestion(groupRepo, FakeTime(now, zone)),
+        dismissGroupSuggestion = DismissGroupSuggestion(relRepo),
         capabilities = capabilities,
         calendarPreferences = prefs,
         reminderScheduler = scheduler,
@@ -146,6 +165,31 @@ class CalendarViewModelTest {
             vm.unhide(alexItem.date.eventKey)
             val restored = expectMostRecentItem()
             assertEquals(0, restored.hiddenCount)
+        }
+    }
+
+    @Test
+    fun `relationship override updates item and surfaces group suggestion`() = runTest {
+        datesRepo.dates = listOf(
+            alex.copy(
+                detectedRelationship = DetectedRelationship(
+                    Relationship.COLLEAGUE,
+                    RelationshipSource.CALENDAR_CUE,
+                    RelationshipConfidence.HIGH,
+                ),
+            ),
+        )
+        val vm = createViewModel()
+        vm.uiState.test {
+            val initial = expectMostRecentItem()
+            val item = initial.visibleEvents.single()
+            assertEquals(Relationship.COLLEAGUE, item.relationship)
+            assertEquals("Colleagues", item.groupSuggestion?.targetPreset?.name)
+
+            vm.selectRelationship(item, Relationship.FRIEND)
+            val updated = expectMostRecentItem().visibleEvents.single()
+            assertEquals(Relationship.FRIEND, updated.relationship)
+            assertEquals("Friends", updated.groupSuggestion?.targetPreset?.name)
         }
     }
 }

@@ -70,12 +70,15 @@ import com.envobyte.autotext.R
 import com.envobyte.autotext.domain.model.MessageTemplate
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
+import com.envobyte.autotext.domain.model.Relationship
 import com.envobyte.autotext.domain.model.TemplateTone
 import com.envobyte.autotext.domain.model.ValidationError
 import com.envobyte.autotext.domain.usecase.ValidateMessage
+import com.envobyte.autotext.presentation.ui.components.RelationshipPickerDialog
 import com.envobyte.autotext.presentation.ui.components.formatDate
 import com.envobyte.autotext.presentation.ui.components.formatTime
 import com.envobyte.autotext.presentation.ui.components.platformName
+import com.envobyte.autotext.presentation.ui.components.relationshipLabel
 import com.envobyte.autotext.presentation.ui.theme.AutoTextTheme
 import com.envobyte.autotext.presentation.ui.theme.Dimens
 import java.time.DayOfWeek
@@ -94,6 +97,7 @@ fun ComposeScreen(
     val context = LocalContext.current
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    var showRelationshipPicker by remember { mutableStateOf(false) }
 
     val contactPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -164,6 +168,17 @@ fun ComposeScreen(
         )
     }
 
+    if (showRelationshipPicker) {
+        RelationshipPickerDialog(
+            selected = state.selectedRelationship,
+            onSelect = { rel ->
+                viewModel.selectPrefillRelationship(rel)
+                showRelationshipPicker = false
+            },
+            onDismiss = { showRelationshipPicker = false },
+        )
+    }
+
     ComposeScreenContent(
         state = state,
         onBack = onBack,
@@ -177,6 +192,7 @@ fun ComposeScreen(
         onRemoveRecipient = viewModel::removeRecipient,
         onTextChange = viewModel::updateText,
         onApplyTemplate = viewModel::applyTemplate,
+        onRelationshipClick = { showRelationshipPicker = true },
         onDateClick = { showDatePicker = true },
         onTimeClick = { showTimePicker = true },
         onSelectRecurrence = viewModel::selectRecurrence,
@@ -198,6 +214,7 @@ fun ComposeScreenContent(
     onRemoveRecipient: (Recipient) -> Unit,
     onTextChange: (String) -> Unit,
     onApplyTemplate: (MessageTemplate) -> Unit = {},
+    onRelationshipClick: () -> Unit = {},
     onDateClick: () -> Unit,
     onTimeClick: () -> Unit,
     onSelectRecurrence: (RecurrenceOption) -> Unit,
@@ -275,9 +292,11 @@ fun ComposeScreenContent(
                 MessageSection(
                     text = state.text,
                     templates = state.suggestedTemplates,
+                    selectedRelationship = state.selectedRelationship,
                     validationErrors = state.validationErrors,
                     onTextChange = onTextChange,
                     onApplyTemplate = onApplyTemplate,
+                    onRelationshipClick = onRelationshipClick,
                 )
 
                 DateTimeSection(
@@ -461,9 +480,11 @@ private fun RecipientsSection(
 private fun MessageSection(
     text: String,
     templates: List<MessageTemplate>,
+    selectedRelationship: Relationship?,
     validationErrors: Set<ValidationError>,
     onTextChange: (String) -> Unit,
     onApplyTemplate: (MessageTemplate) -> Unit,
+    onRelationshipClick: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs)) {
         Text(
@@ -471,11 +492,29 @@ private fun MessageSection(
             style = MaterialTheme.typography.titleSmall,
         )
         if (templates.isNotEmpty()) {
-            Text(
-                text = stringResource(R.string.compose_templates_label),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.compose_templates_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.AssistChip(
+                    onClick = onRelationshipClick,
+                    label = {
+                        Text(
+                            if (selectedRelationship != null) {
+                                relationshipLabel(selectedRelationship)
+                            } else {
+                                stringResource(R.string.rel_set_hint)
+                            },
+                        )
+                    },
+                )
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
                 verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),

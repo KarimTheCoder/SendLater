@@ -240,6 +240,7 @@ class SendNotifications @Inject constructor(
                 putExtra(EXTRA_PREFILL_DATE_ISO, upcoming.nextOccurrence.toString())
                 putExtra(EXTRA_PREFILL_OCCASION, date.occasion.name)
                 putExtra(EXTRA_PREFILL_PERSON_NAME, date.personName)
+                putExtra(EXTRA_PREFILL_RELATIONSHIP, upcoming.relationship?.name.orEmpty())
             }
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -295,6 +296,7 @@ class SendNotifications @Inject constructor(
         const val EXTRA_PREFILL_DATE_ISO = "extra_prefill_date_iso"
         const val EXTRA_PREFILL_OCCASION = "extra_prefill_occasion"
         const val EXTRA_PREFILL_PERSON_NAME = "extra_prefill_person_name"
+        const val EXTRA_PREFILL_RELATIONSHIP = "extra_prefill_relationship"
         private const val RESULT_NOTIFICATION_OFFSET = 50_000
         private const val ALARM_NOTIFICATION_OFFSET = 60_000
         private const val ALARM_SCREEN_REQ_OFFSET = 70_000

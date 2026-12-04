@@ -1,9 +1,12 @@
 package com.envobyte.autotext.data.repository
 
+import com.envobyte.autotext.data.local.DismissedGroupSuggestionEntity
 import com.envobyte.autotext.data.local.GroupMembershipEntity
 import com.envobyte.autotext.data.local.HiddenDateDao
 import com.envobyte.autotext.data.local.MessageDao
 import com.envobyte.autotext.data.local.PeopleGroupDao
+import com.envobyte.autotext.data.local.RelationshipDao
+import com.envobyte.autotext.data.local.RelationshipOverrideEntity
 import com.envobyte.autotext.data.local.SendLogDao
 import com.envobyte.autotext.data.local.toDomain
 import com.envobyte.autotext.data.local.toEntity
@@ -12,11 +15,14 @@ import com.envobyte.autotext.domain.model.HiddenDateRule
 import com.envobyte.autotext.domain.model.PeopleGroup
 import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.PersonWithGroups
+import com.envobyte.autotext.domain.model.Relationship
+import com.envobyte.autotext.domain.model.RelationshipOverride
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.SendLog
 import com.envobyte.autotext.domain.repository.HiddenDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
 import com.envobyte.autotext.domain.repository.PeopleGroupRepository
+import com.envobyte.autotext.domain.repository.RelationshipRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -138,4 +144,30 @@ class PeopleGroupRepositoryImpl @Inject constructor(
 
     override suspend fun removeMemberFromGroup(groupId: Long, personId: Long) =
         dao.deleteMembership(groupId, personId)
+}
+
+class RelationshipRepositoryImpl @Inject constructor(
+    private val dao: RelationshipDao,
+) : RelationshipRepository {
+
+    override fun observeOverrides(): Flow<List<RelationshipOverride>> =
+        dao.observeOverrides().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getOverrides(): List<RelationshipOverride> =
+        dao.getOverrides().map { it.toDomain() }
+
+    override suspend fun setOverride(personKey: String, relationship: Relationship?) =
+        dao.upsertOverride(RelationshipOverrideEntity(personKey = personKey, relationship = relationship?.name))
+
+    override suspend fun clearOverride(personKey: String) =
+        dao.deleteOverride(personKey)
+
+    override fun observeDismissedSuggestions(): Flow<Set<String>> =
+        dao.observeDismissedSuggestions().map { it.toSet() }
+
+    override suspend fun dismissSuggestion(suggestionKey: String) =
+        dao.upsertDismissed(DismissedGroupSuggestionEntity(suggestionKey = suggestionKey))
+
+    override suspend fun clearDismissedSuggestion(suggestionKey: String) =
+        dao.deleteDismissed(suggestionKey)
 }

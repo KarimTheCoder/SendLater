@@ -4,11 +4,16 @@ import android.content.Context
 import android.provider.ContactsContract
 import com.envobyte.autotext.domain.gateway.SystemCapabilities
 import com.envobyte.autotext.domain.model.DateSource
+import com.envobyte.autotext.domain.model.DetectedRelationship
 import com.envobyte.autotext.domain.model.ImportantDate
 import com.envobyte.autotext.domain.model.OccasionType
 import com.envobyte.autotext.domain.model.PhoneOption
+import com.envobyte.autotext.domain.model.Relationship
+import com.envobyte.autotext.domain.model.RelationshipConfidence
+import com.envobyte.autotext.domain.model.RelationshipSource
 import com.envobyte.autotext.domain.model.buildImportantDateKey
 import com.envobyte.autotext.domain.model.normalizeEventPersonKey
+import com.envobyte.autotext.domain.usecase.RelationshipDetector
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
@@ -28,7 +33,9 @@ class ContactsEventDataSource @Inject constructor(
         return try {
             val phonesByContactId = loadPhonesByContactId()
             val uniquePhonesByName = loadUniquePhonesByName()
-            val dates = loadEvents(phonesByContactId)
+            val relationsByContactId = loadStructuredRelations()
+            val nicknamesByContactId = loadNicknames()
+            val dates = loadEvents(phonesByContactId, relationsByContactId, nicknamesByContactId)
             ContactsScanResult(dates = dates, uniquePhonesByNormalizedName = uniquePhonesByName)
         } catch (_: SecurityException) {
             ContactsScanResult(emptyList(), emptyMap())
@@ -145,7 +152,99 @@ class ContactsEventDataSource @Inject constructor(
         return phonesByName.mapValues { (_, pair) -> pair.second.sortedByDescending { it.isPrimary } }
     }
 
-    private fun loadEvents(phonesByContactId: Map<Long, List<PhoneOption>>): List<ImportantDate> {
+    private fun loadStructuredRelations(): Map<Long, DetectedRelationship> {
+        val result = hashMapOf<Long, DetectedRelationship>()
+        val projection = arrayOf(
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Relation.TYPE,
+            ContactsContract.CommonDataKinds.Relation.NAME,
+            ContactsContract.CommonDataKinds.Relation.LABEL,
+        )
+        val selection = "${ContactsContract.Data.MIMETYPE} = ?"
+        val args = arrayOf(ContactsContract.CommonDataKinds.Relation.CONTENT_ITEM_TYPE)
+        context.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            projection,
+            selection,
+            args,
+            null,
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID)
+            val typeIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Relation.TYPE)
+            val nameIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Relation.NAME)
+            val labelIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Relation.LABEL)
+            while (cursor.moveToNext()) {
+                val contactId = cursor.getLong(idIdx)
+                if (contactId in result) continue
+                val type = cursor.getInt(typeIdx)
+                val customLabel = cursor.getString(labelIdx).orEmpty()
+                val relName = cursor.getString(nameIdx).orEmpty()
+                val mapped = when (type) {
+                    ContactsContract.CommonDataKinds.Relation.TYPE_MOTHER,
+                    ContactsContract.CommonDataKinds.Relation.TYPE_FATHER,
+                    ContactsContract.CommonDataKinds.Relation.TYPE_PARENT,
+                    -> Relationship.PARENT
+                    ContactsContract.CommonDataKinds.Relation.TYPE_SPOUSE,
+                    ContactsContract.CommonDataKinds.Relation.TYPE_PARTNER,
+                    ContactsContract.CommonDataKinds.Relation.TYPE_DOMESTIC_PARTNER,
+                    -> Relationship.PARTNER
+                    ContactsContract.CommonDataKinds.Relation.TYPE_BROTHER,
+                    ContactsContract.CommonDataKinds.Relation.TYPE_SISTER,
+                    -> Relationship.SIBLING
+                    ContactsContract.CommonDataKinds.Relation.TYPE_CHILD,
+                    ContactsContract.CommonDataKinds.Relation.TYPE_RELATIVE,
+                    -> Relationship.FAMILY
+                    ContactsContract.CommonDataKinds.Relation.TYPE_FRIEND -> Relationship.FRIEND
+                    ContactsContract.CommonDataKinds.Relation.TYPE_MANAGER -> Relationship.BOSS
+                    ContactsContract.CommonDataKinds.Relation.TYPE_CUSTOM ->
+                        RelationshipDetector.detectFromText("$customLabel $relName")?.relationship
+                    else -> null
+                } ?: RelationshipDetector.detectFromText("$customLabel $relName")?.relationship
+                if (mapped != null) {
+                    result[contactId] = DetectedRelationship(
+                        relationship = mapped,
+                        source = RelationshipSource.CONTACTS_RELATION,
+                        confidence = RelationshipConfidence.HIGH,
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    private fun loadNicknames(): Map<Long, String> {
+        val result = hashMapOf<Long, String>()
+        val projection = arrayOf(
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Nickname.NAME,
+        )
+        val selection = "${ContactsContract.Data.MIMETYPE} = ?"
+        val args = arrayOf(ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE)
+        context.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            projection,
+            selection,
+            args,
+            null,
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID)
+            val nickIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Nickname.NAME)
+            while (cursor.moveToNext()) {
+                val contactId = cursor.getLong(idIdx)
+                val nick = cursor.getString(nickIdx)?.trim().orEmpty()
+                if (nick.isNotEmpty() && contactId !in result) {
+                    result[contactId] = nick
+                }
+            }
+        }
+        return result
+    }
+
+    private fun loadEvents(
+        phonesByContactId: Map<Long, List<PhoneOption>>,
+        relationsByContactId: Map<Long, DetectedRelationship>,
+        nicknamesByContactId: Map<Long, String>,
+    ): List<ImportantDate> {
         val result = mutableListOf<ImportantDate>()
         val projection = arrayOf(
             ContactsContract.Data.CONTACT_ID,
@@ -195,6 +294,8 @@ class ContactsEventDataSource @Inject constructor(
                         "$personName's Special Date"
                     }
                 }
+                val detected = relationsByContactId[contactId]
+                    ?: RelationshipDetector.detectFromContactName(personName, nicknamesByContactId[contactId])
                 result += ImportantDate(
                     eventKey = buildImportantDateKey(occasion, personName, parsedDate.month, parsedDate.dayOfMonth),
                     title = title,
@@ -205,6 +306,7 @@ class ContactsEventDataSource @Inject constructor(
                     originYear = parsedDate.year,
                     source = DateSource.CONTACTS,
                     phoneOptions = phonesByContactId[contactId].orEmpty(),
+                    detectedRelationship = detected,
                 )
             }
         }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.envobyte.autotext.domain.model.OccasionType
+import com.envobyte.autotext.domain.model.Relationship
 import com.envobyte.autotext.presentation.automation.notification.SendNotifications
 import com.envobyte.autotext.presentation.ui.calendar.ComposePrefill
 import com.envobyte.autotext.presentation.ui.navigation.AutoTextNavHost
@@ -62,6 +63,11 @@ class MainActivity : ComponentActivity() {
                     dateIso = dateIso,
                     occasion = occasion,
                     personName = intent.getStringExtra(SendNotifications.EXTRA_PREFILL_PERSON_NAME).orEmpty(),
+                    relationship = runCatching {
+                        Relationship.valueOf(
+                            intent.getStringExtra(SendNotifications.EXTRA_PREFILL_RELATIONSHIP).orEmpty(),
+                        )
+                    }.getOrNull(),
                 ),
             )
         }

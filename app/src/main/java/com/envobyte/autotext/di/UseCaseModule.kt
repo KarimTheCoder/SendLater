@@ -5,14 +5,18 @@ import com.envobyte.autotext.domain.repository.HiddenDatesRepository
 import com.envobyte.autotext.domain.repository.ImportantDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
 import com.envobyte.autotext.domain.repository.PeopleGroupRepository
+import com.envobyte.autotext.domain.repository.RelationshipRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
 import com.envobyte.autotext.domain.scheduler.MessageScheduler
 import com.envobyte.autotext.domain.time.TimeProvider
+import com.envobyte.autotext.domain.usecase.AcceptGroupSuggestion
 import com.envobyte.autotext.domain.usecase.AddExistingPeopleToGroup
+import com.envobyte.autotext.domain.usecase.BuildGroupSuggestions
 import com.envobyte.autotext.domain.usecase.BuildUpcomingImportantDates
 import com.envobyte.autotext.domain.usecase.DeletePeopleGroup
 import com.envobyte.autotext.domain.usecase.DeletePerson
 import com.envobyte.autotext.domain.usecase.DeleteScheduledMessage
+import com.envobyte.autotext.domain.usecase.DismissGroupSuggestion
 import com.envobyte.autotext.domain.usecase.FindDueCalendarReminders
 import com.envobyte.autotext.domain.usecase.GetScheduledMessage
 import com.envobyte.autotext.domain.usecase.HandleAlarmFired
@@ -32,6 +36,7 @@ import com.envobyte.autotext.domain.usecase.SavePeopleGroup
 import com.envobyte.autotext.domain.usecase.SavePerson
 import com.envobyte.autotext.domain.usecase.SaveScheduledMessage
 import com.envobyte.autotext.domain.usecase.SetMessagePaused
+import com.envobyte.autotext.domain.usecase.SetRelationshipOverride
 import com.envobyte.autotext.domain.usecase.SnoozeScheduledMessage
 import com.envobyte.autotext.domain.usecase.ValidateMessage
 import com.envobyte.autotext.domain.usecase.ValidatePeopleGroup
@@ -121,4 +126,19 @@ object UseCaseModule {
     @Provides fun addExistingPeopleToGroup(repo: PeopleGroupRepository) = AddExistingPeopleToGroup(repo)
     @Provides fun removePersonFromGroup(repo: PeopleGroupRepository) = RemovePersonFromGroup(repo)
     @Provides fun deletePerson(repo: PeopleGroupRepository) = DeletePerson(repo)
+    @Provides fun buildGroupSuggestions() = BuildGroupSuggestions()
+
+    @Provides
+    fun acceptGroupSuggestion(groupRepo: PeopleGroupRepository, time: TimeProvider) =
+        AcceptGroupSuggestion(groupRepo, time)
+
+    @Provides
+    fun setRelationshipOverride(
+        relationshipRepo: RelationshipRepository,
+        groupRepo: PeopleGroupRepository,
+    ) = SetRelationshipOverride(relationshipRepo, groupRepo)
+
+    @Provides
+    fun dismissGroupSuggestion(relationshipRepo: RelationshipRepository) =
+        DismissGroupSuggestion(relationshipRepo)
 }

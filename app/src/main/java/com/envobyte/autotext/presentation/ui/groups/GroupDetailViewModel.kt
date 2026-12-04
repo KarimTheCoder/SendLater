@@ -295,6 +295,7 @@ class GroupDetailViewModel @Inject constructor(
                     phoneNumber = person.phoneNumber.orEmpty(),
                     telegramHandle = person.telegramHandle.orEmpty(),
                     messengerHandle = person.messengerHandle.orEmpty(),
+                    relationship = person.relationship,
                 ),
             )
         }
@@ -323,6 +324,7 @@ class GroupDetailViewModel @Inject constructor(
                     phoneNumber = editor.phoneNumber,
                     telegramHandle = editor.telegramHandle,
                     messengerHandle = editor.messengerHandle,
+                    relationship = editor.relationship,
                     addToGroupId = editor.addToGroupId,
                 ),
             )

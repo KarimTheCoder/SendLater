@@ -10,6 +10,8 @@ import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Recurrence
+import com.envobyte.autotext.domain.model.Relationship
+import com.envobyte.autotext.domain.model.RelationshipOverride
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.SendLog
 import com.envobyte.autotext.domain.model.SendOutcome
@@ -89,6 +91,7 @@ internal fun PersonEntity.toDomain(): Person = Person(
     telegramHandle = telegramHandle,
     messengerHandle = messengerHandle,
     createdAt = Instant.ofEpochMilli(createdAt),
+    relationship = relationship?.let { runCatching { Relationship.valueOf(it) }.getOrNull() },
 )
 
 internal fun Person.toEntity(): PersonEntity = PersonEntity(
@@ -98,6 +101,12 @@ internal fun Person.toEntity(): PersonEntity = PersonEntity(
     telegramHandle = telegramHandle,
     messengerHandle = messengerHandle,
     createdAt = createdAt.toEpochMilli(),
+    relationship = relationship?.name,
+)
+
+internal fun RelationshipOverrideEntity.toDomain(): RelationshipOverride = RelationshipOverride(
+    personKey = personKey,
+    relationship = relationship?.let { runCatching { Relationship.valueOf(it) }.getOrNull() },
 )
 
 internal fun SendLogEntity.toDomain(): SendLog = SendLog(

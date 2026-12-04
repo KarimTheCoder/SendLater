@@ -126,6 +126,7 @@ data class PersonDraft(
     val phoneNumber: String? = null,
     val telegramHandle: String? = null,
     val messengerHandle: String? = null,
+    val relationship: com.envobyte.autotext.domain.model.Relationship? = null,
     val addToGroupId: Long? = null,
 )
 
@@ -165,6 +166,7 @@ class SavePerson(
                 telegramHandle = cleanTelegram,
                 messengerHandle = cleanMessenger,
                 createdAt = existing?.createdAt ?: now,
+                relationship = draft.relationship,
             )
         } else {
             val matchKey = Person.phoneMatchKeyOf(cleanPhone)
@@ -179,6 +181,7 @@ class SavePerson(
                     phoneNumber = cleanPhone ?: matched.phoneNumber,
                     telegramHandle = cleanTelegram ?: matched.telegramHandle,
                     messengerHandle = cleanMessenger ?: matched.messengerHandle,
+                    relationship = draft.relationship ?: matched.relationship,
                 )
             } else {
                 Person(
@@ -188,6 +191,7 @@ class SavePerson(
                     telegramHandle = cleanTelegram,
                     messengerHandle = cleanMessenger,
                     createdAt = now,
+                    relationship = draft.relationship,
                 )
             }
         }
@@ -231,6 +235,7 @@ class ImportContactsToGroup(
                     displayName = cleanName,
                     phoneNumber = cleanPhone,
                     createdAt = now,
+                    relationship = candidate.relationship,
                 )
                 val newId = repo.upsertPerson(created)
                 val saved = created.copy(id = newId)

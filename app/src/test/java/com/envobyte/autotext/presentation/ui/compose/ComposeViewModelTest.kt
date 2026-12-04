@@ -5,6 +5,7 @@ import app.cash.turbine.test
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Recurrence
+import com.envobyte.autotext.domain.model.Relationship
 import com.envobyte.autotext.domain.model.TemplateTone
 import com.envobyte.autotext.domain.model.ValidationError
 import com.envobyte.autotext.domain.usecase.GetScheduledMessage
@@ -103,5 +104,29 @@ class ComposeViewModelTest {
         assertEquals("BIRTHDAY:alex:12-06", saved.sourceEventKey)
         assertEquals(Recurrence.Yearly, saved.recurrence)
         assertEquals(shortTemplate.text, saved.text)
+    }
+
+    @Test
+    fun `prefill with Boss relationship defaults to Formal template and updates cleanly on switch`() = runTest {
+        val prefillHandle = SavedStateHandle(
+            mapOf(
+                "eventKey" to "BIRTHDAY:morgan:12-10",
+                "recipientAddress" to "+15559990000",
+                "recipientName" to "Morgan",
+                "dateIso" to "2026-12-10",
+                "occasion" to "BIRTHDAY",
+                "personName" to "Morgan",
+                "relationship" to "BOSS",
+            ),
+        )
+        val vm = createViewModel(prefillHandle)
+        val initial = vm.uiState.value
+        assertEquals(Relationship.BOSS, initial.selectedRelationship)
+        assertTrue(initial.text.contains("continued success"))
+
+        vm.selectPrefillRelationship(Relationship.PARTNER)
+        val switched = vm.uiState.value
+        assertEquals(Relationship.PARTNER, switched.selectedRelationship)
+        assertTrue(switched.text.contains("my love"))
     }
 }

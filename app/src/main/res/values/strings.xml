@@ -294,4 +294,23 @@
     <string name="picker_contacts_empty">No device contacts with phone numbers found.</string>
     <string name="picker_saved_empty">Everyone saved is already in this group.</string>
     <string name="action_save">Save</string>
+
+    <!-- Relationship Detection -->
+    <string name="rel_partner">Partner / Spouse</string>
+    <string name="rel_parent">Parent</string>
+    <string name="rel_sibling">Sibling</string>
+    <string name="rel_family">Family</string>
+    <string name="rel_friend">Friend</string>
+    <string name="rel_colleague">Colleague</string>
+    <string name="rel_classmate">Classmate</string>
+    <string name="rel_boss">Boss / Manager</string>
+    <string name="rel_none">None</string>
+    <string name="rel_picker_title">Select relationship</string>
+    <string name="rel_set_hint">Set relationship</string>
+    <string name="calendar_add_to_group_chip">Add to %1$s?</string>
+    <string name="calendar_dismiss_suggestion_cd">Dismiss group suggestion</string>
+    <string name="groups_suggestions_title">Suggested from Calendar &amp; Contacts</string>
+    <string name="groups_suggestion_sub">%1$s · Add to %2$s</string>
+    <string name="groups_action_add">Add</string>
+    <string name="person_field_relationship">Relationship (optional)</string>
 </resources>

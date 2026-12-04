@@ -7,6 +7,7 @@ import com.envobyte.autotext.domain.model.DateSource
 import com.envobyte.autotext.domain.model.ImportantDate
 import com.envobyte.autotext.domain.model.buildImportantDateKey
 import com.envobyte.autotext.domain.time.TimeProvider
+import com.envobyte.autotext.domain.usecase.RelationshipDetector
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.ZoneId
@@ -19,6 +20,7 @@ class CalendarEventDataSource @Inject constructor(
     private val time: TimeProvider,
 ) {
     private data class CalendarMeta(
+        val displayName: String?,
         val isBirthdayCalendar: Boolean,
     )
 
@@ -60,7 +62,7 @@ class CalendarEventDataSource @Inject constructor(
                 if (CalendarTitleParser.isHolidayCalendar(displayName, accountName)) continue
                 val isBirthdayCal = CalendarTitleParser.isBirthdayOrAnniversaryCalendar(displayName, accountName)
                 if (visible || isBirthdayCal) {
-                    result[id] = CalendarMeta(isBirthdayCalendar = isBirthdayCal)
+                    result[id] = CalendarMeta(displayName = displayName, isBirthdayCalendar = isBirthdayCal)
                 }
             }
         }
@@ -75,6 +77,7 @@ class CalendarEventDataSource @Inject constructor(
 
         val projection = arrayOf(
             CalendarContract.Instances.TITLE,
+            CalendarContract.Instances.DESCRIPTION,
             CalendarContract.Instances.BEGIN,
             CalendarContract.Instances.ALL_DAY,
             CalendarContract.Instances.CALENDAR_ID,
@@ -88,6 +91,7 @@ class CalendarEventDataSource @Inject constructor(
             endMillis,
         )?.use { cursor ->
             val titleIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.TITLE)
+            val descIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.DESCRIPTION)
             val beginIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.BEGIN)
             val allDayIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.ALL_DAY)
             val calIdIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.CALENDAR_ID)
@@ -97,6 +101,7 @@ class CalendarEventDataSource @Inject constructor(
                 val calId = cursor.getLong(calIdIdx)
                 val meta = calendars[calId] ?: continue
                 val title = cursor.getString(titleIdx)?.trim().orEmpty()
+                val description = cursor.getString(descIdx)?.trim()
                 val parsed = CalendarTitleParser.parse(title, meta.isBirthdayCalendar) ?: continue
 
                 val beginMillis = cursor.getLong(beginIdx)
@@ -116,6 +121,11 @@ class CalendarEventDataSource @Inject constructor(
                     dayOfMonth = localDate.dayOfMonth,
                 )
                 if (key !in datesByKey) {
+                    val detected = RelationshipDetector.detectFromText(
+                        title = title,
+                        description = description,
+                        calendarDisplayName = meta.displayName,
+                    ) ?: RelationshipDetector.detectFromContactName(parsed.personName)
                     datesByKey[key] = ImportantDate(
                         eventKey = key,
                         title = title,
@@ -126,6 +136,7 @@ class CalendarEventDataSource @Inject constructor(
                         originYear = null,
                         source = DateSource.CALENDAR,
                         phoneOptions = emptyList(),
+                        detectedRelationship = detected,
                     )
                 }
             }

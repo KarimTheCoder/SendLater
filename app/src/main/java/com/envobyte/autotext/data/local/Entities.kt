@@ -75,6 +75,7 @@ data class PersonEntity(
     @ColumnInfo(name = "telegram_handle") val telegramHandle: String?,
     @ColumnInfo(name = "messenger_handle") val messengerHandle: String?,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    val relationship: String? = null,
 )
 
 @Entity(
@@ -99,4 +100,15 @@ data class PersonEntity(
 data class GroupMembershipEntity(
     @ColumnInfo(name = "group_id") val groupId: Long,
     @ColumnInfo(name = "person_id") val personId: Long,
+)
+
+@Entity(tableName = "relationship_overrides")
+data class RelationshipOverrideEntity(
+    @PrimaryKey @ColumnInfo(name = "person_key") val personKey: String,
+    val relationship: String?,
+)
+
+@Entity(tableName = "dismissed_group_suggestions")
+data class DismissedGroupSuggestionEntity(
+    @PrimaryKey @ColumnInfo(name = "suggestion_key") val suggestionKey: String,
 )

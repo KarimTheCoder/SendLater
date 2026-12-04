@@ -173,6 +173,9 @@ fun GroupDetailScreen(
                     )
                 }
             },
+            onSelectRelationship = { rel ->
+                viewModel.updatePersonEditor { it.copy(relationship = rel) }
+            },
             onSave = viewModel::saveEditedPerson,
             onDismiss = viewModel::dismissPersonEditor,
         )

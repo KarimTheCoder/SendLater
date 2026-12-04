@@ -2,17 +2,27 @@ package com.envobyte.autotext.presentation.ui.groups
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.envobyte.autotext.domain.gateway.SystemCapabilities
 import com.envobyte.autotext.domain.model.GroupColor
 import com.envobyte.autotext.domain.model.GroupIcon
 import com.envobyte.autotext.domain.model.GroupPreset
+import com.envobyte.autotext.domain.model.GroupSuggestion
 import com.envobyte.autotext.domain.model.GroupValidationError
 import com.envobyte.autotext.domain.model.GroupWithMembers
+import com.envobyte.autotext.domain.model.ImportantDate
 import com.envobyte.autotext.domain.model.PeopleGroup
 import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.PersonValidationError
 import com.envobyte.autotext.domain.model.PersonWithGroups
+import com.envobyte.autotext.domain.model.Relationship
+import com.envobyte.autotext.domain.model.RelationshipOverride
+import com.envobyte.autotext.domain.repository.ImportantDatesRepository
+import com.envobyte.autotext.domain.repository.RelationshipRepository
+import com.envobyte.autotext.domain.usecase.AcceptGroupSuggestion
+import com.envobyte.autotext.domain.usecase.BuildGroupSuggestions
 import com.envobyte.autotext.domain.usecase.DeletePeopleGroup
 import com.envobyte.autotext.domain.usecase.DeletePerson
+import com.envobyte.autotext.domain.usecase.DismissGroupSuggestion
 import com.envobyte.autotext.domain.usecase.GroupDraft
 import com.envobyte.autotext.domain.usecase.ObserveGroupsWithMembers
 import com.envobyte.autotext.domain.usecase.ObservePeopleWithGroups
@@ -52,9 +62,16 @@ data class PersonEditorState(
     val phoneNumber: String = "",
     val telegramHandle: String = "",
     val messengerHandle: String = "",
+    val relationship: Relationship? = null,
     val addToGroupId: Long? = null,
     val errors: Set<PersonValidationError> = emptySet(),
     val isSaving: Boolean = false,
+)
+
+private data class SuggestionInputs(
+    val dates: List<ImportantDate>,
+    val overrides: List<RelationshipOverride>,
+    val dismissed: Set<String>,
 )
 
 private data class GroupsControls(
@@ -74,6 +91,7 @@ data class GroupsUiState(
     val allGroupsCount: Int = 0,
     val people: List<PersonWithGroups> = emptyList(),
     val allPeopleCount: Int = 0,
+    val suggestions: List<GroupSuggestion> = emptyList(),
     val groupEditor: GroupEditorState? = null,
     val personEditor: PersonEditorState? = null,
     val pendingDeleteGroup: PeopleGroup? = null,
@@ -84,19 +102,34 @@ data class GroupsUiState(
 class GroupsViewModel @Inject constructor(
     observeGroupsWithMembers: ObserveGroupsWithMembers,
     observePeopleWithGroups: ObservePeopleWithGroups,
+    private val importantDatesRepository: ImportantDatesRepository,
+    relationshipRepository: RelationshipRepository,
+    private val capabilities: SystemCapabilities,
+    private val buildGroupSuggestions: BuildGroupSuggestions,
+    private val acceptGroupSuggestion: AcceptGroupSuggestion,
+    private val dismissGroupSuggestion: DismissGroupSuggestion,
     private val savePeopleGroup: SavePeopleGroup,
     private val deletePeopleGroup: DeletePeopleGroup,
     private val savePerson: SavePerson,
     private val deletePerson: DeletePerson,
 ) : ViewModel() {
 
+    private val deviceDates = MutableStateFlow<List<ImportantDate>>(emptyList())
     private val controls = MutableStateFlow(GroupsControls())
+
+    private val suggestionInputs = combine(
+        deviceDates,
+        relationshipRepository.observeOverrides(),
+        relationshipRepository.observeDismissedSuggestions(),
+        ::SuggestionInputs,
+    )
 
     val uiState: StateFlow<GroupsUiState> = combine(
         observeGroupsWithMembers(),
         observePeopleWithGroups(),
+        suggestionInputs,
         controls,
-    ) { groups, people, ctrl ->
+    ) { groups, people, inputs, ctrl ->
         val q = ctrl.query.trim().lowercase()
         val filteredGroups = if (q.isEmpty()) {
             groups
@@ -118,6 +151,13 @@ class GroupsViewModel @Inject constructor(
                     p.groups.any { it.name.lowercase().contains(q) }
             }
         }
+        val suggestions = buildGroupSuggestions(
+            dates = inputs.dates,
+            peopleWithGroups = people,
+            groupsWithMembers = groups,
+            overrides = inputs.overrides,
+            dismissedSuggestions = inputs.dismissed,
+        )
         GroupsUiState(
             isLoading = false,
             section = ctrl.section,
@@ -126,6 +166,7 @@ class GroupsViewModel @Inject constructor(
             allGroupsCount = groups.size,
             people = filteredPeople,
             allPeopleCount = people.size,
+            suggestions = suggestions,
             groupEditor = ctrl.groupEditor,
             personEditor = ctrl.personEditor,
             pendingDeleteGroup = ctrl.pendingDeleteGroup,
@@ -136,6 +177,33 @@ class GroupsViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = GroupsUiState(),
     )
+
+    init {
+        refreshSuggestions()
+    }
+
+    fun refreshSuggestions() {
+        val hasPerm = capabilities.hasContactsPermission() || capabilities.hasCalendarPermission()
+        if (!hasPerm) {
+            deviceDates.value = emptyList()
+            return
+        }
+        viewModelScope.launch {
+            deviceDates.value = importantDatesRepository.fetchDeviceImportantDates()
+        }
+    }
+
+    fun acceptSuggestion(suggestion: GroupSuggestion) {
+        viewModelScope.launch {
+            acceptGroupSuggestion(suggestion)
+        }
+    }
+
+    fun dismissSuggestion(suggestion: GroupSuggestion) {
+        viewModelScope.launch {
+            dismissGroupSuggestion(suggestion.suggestionKey)
+        }
+    }
 
     fun selectSection(section: GroupsSection) {
         controls.update { it.copy(section = section) }
@@ -236,6 +304,7 @@ class GroupsViewModel @Inject constructor(
                     phoneNumber = person.phoneNumber.orEmpty(),
                     telegramHandle = person.telegramHandle.orEmpty(),
                     messengerHandle = person.messengerHandle.orEmpty(),
+                    relationship = person.relationship,
                 ),
             )
         }
@@ -264,6 +333,7 @@ class GroupsViewModel @Inject constructor(
                     phoneNumber = editor.phoneNumber,
                     telegramHandle = editor.telegramHandle,
                     messengerHandle = editor.messengerHandle,
+                    relationship = editor.relationship,
                     addToGroupId = editor.addToGroupId,
                 ),
             )

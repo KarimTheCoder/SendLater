@@ -2,10 +2,14 @@ package com.envobyte.autotext.domain.usecase
 
 import com.envobyte.autotext.domain.gateway.CalendarPreferences
 import com.envobyte.autotext.domain.model.DateSource
+import com.envobyte.autotext.domain.model.DetectedRelationship
+import com.envobyte.autotext.domain.model.GroupWithMembers
 import com.envobyte.autotext.domain.model.HiddenDateRule
 import com.envobyte.autotext.domain.model.ImportantDate
 import com.envobyte.autotext.domain.model.MessageStatus
+import com.envobyte.autotext.domain.model.PersonWithGroups
 import com.envobyte.autotext.domain.model.PhoneOption
+import com.envobyte.autotext.domain.model.RelationshipOverride
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.UpcomingImportantDate
 import com.envobyte.autotext.domain.model.nextOccurrenceOnOrAfter
@@ -44,8 +48,10 @@ object ImportantDateMerger {
             val existing = byKey[key]
             if (existing == null) {
                 byKey[key] = contactDate
-            } else if (existing.phoneOptions.isEmpty() && contactDate.phoneOptions.isNotEmpty()) {
-                byKey[key] = existing.copy(phoneOptions = contactDate.phoneOptions)
+            } else {
+                val mergedPhones = existing.phoneOptions.ifEmpty { contactDate.phoneOptions }
+                val mergedRel = pickHigherPriority(existing.detectedRelationship, contactDate.detectedRelationship)
+                byKey[key] = existing.copy(phoneOptions = mergedPhones, detectedRelationship = mergedRel)
             }
         }
 
@@ -58,6 +64,10 @@ object ImportantDateMerger {
             )
             val existing = byKey[key]
             if (existing != null && existing.source == DateSource.CONTACTS) {
+                val mergedRel = pickHigherPriority(existing.detectedRelationship, calendarDate.detectedRelationship)
+                if (mergedRel != existing.detectedRelationship) {
+                    byKey[key] = existing.copy(detectedRelationship = mergedRel)
+                }
                 continue
             }
             if (existing == null) {
@@ -67,22 +77,44 @@ object ImportantDateMerger {
                     uniqueContactPhonesByNormalizedName[normName].orEmpty()
                 }
                 byKey[key] = calendarDate.copy(phoneOptions = matchedPhones)
+            } else {
+                val mergedRel = pickHigherPriority(existing.detectedRelationship, calendarDate.detectedRelationship)
+                if (mergedRel != existing.detectedRelationship) {
+                    byKey[key] = existing.copy(detectedRelationship = mergedRel)
+                }
             }
         }
 
         return byKey.values.toList()
     }
+
+    private fun pickHigherPriority(
+        first: DetectedRelationship?,
+        second: DetectedRelationship?,
+    ): DetectedRelationship? = when {
+        first == null -> second
+        second == null -> first
+        second.source.detectionPriority > first.source.detectionPriority -> second
+        else -> first
+    }
 }
 
-class BuildUpcomingImportantDates {
+class BuildUpcomingImportantDates(
+    private val buildGroupSuggestions: BuildGroupSuggestions = BuildGroupSuggestions(),
+) {
 
     operator fun invoke(
         dates: List<ImportantDate>,
         scheduledMessages: List<ScheduledMessage>,
         hiddenRules: List<HiddenDateRule>,
         today: LocalDate,
+        peopleWithGroups: List<PersonWithGroups> = emptyList(),
+        groupsWithMembers: List<GroupWithMembers> = emptyList(),
+        relationshipOverrides: List<RelationshipOverride> = emptyList(),
+        dismissedSuggestions: Set<String> = emptySet(),
     ): List<UpcomingImportantDate> {
         val rulesByKey = hiddenRules.associateBy(HiddenDateRule::eventKey)
+        val overridesByKey = relationshipOverrides.associateBy(RelationshipOverride::personKey)
 
         return dates.map { date ->
             val occurrence = nextOccurrenceOnOrAfter(date.month, date.dayOfMonth, today)
@@ -91,12 +123,23 @@ class BuildUpcomingImportantDates {
             val rule = rulesByKey[date.eventKey]?.takeIf {
                 it.hiddenForYear == null || it.hiddenForYear == occurrence.year
             }
+            val resolvedRel = RelationshipResolver.resolve(date, peopleWithGroups, overridesByKey)
+            val suggestion = buildGroupSuggestions.singleForDate(
+                date = date,
+                resolved = resolvedRel,
+                peopleWithGroups = peopleWithGroups,
+                groupsWithMembers = groupsWithMembers,
+                dismissedSuggestions = dismissedSuggestions,
+            )
             UpcomingImportantDate(
                 date = date,
                 nextOccurrence = occurrence,
                 daysUntil = daysUntil,
                 scheduledMessageId = matchedMessageId,
                 hiddenRule = rule,
+                relationship = resolvedRel?.relationship,
+                relationshipSource = resolvedRel?.source,
+                groupSuggestion = suggestion,
             )
         }.sortedWith(
             compareBy<UpcomingImportantDate>({ it.daysUntil }, { it.date.personName.lowercase() }),

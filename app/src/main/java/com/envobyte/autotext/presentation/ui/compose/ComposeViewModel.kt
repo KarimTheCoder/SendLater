@@ -11,6 +11,7 @@ import com.envobyte.autotext.domain.model.OccasionType
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Recurrence
+import com.envobyte.autotext.domain.model.Relationship
 import com.envobyte.autotext.domain.model.ValidationError
 import com.envobyte.autotext.domain.time.TimeProvider
 import com.envobyte.autotext.domain.usecase.GetScheduledMessage
@@ -60,6 +61,9 @@ data class ComposeUiState(
     val weeklyDays: Set<DayOfWeek> = setOf(LocalDate.now().dayOfWeek),
     val askBeforeSend: Boolean = false,
     val sourceEventKey: String? = null,
+    val prefillOccasion: OccasionType? = null,
+    val prefillPersonName: String = "",
+    val selectedRelationship: Relationship? = null,
     val suggestedTemplates: List<MessageTemplate> = emptyList(),
     val validationErrors: Set<ValidationError> = emptySet(),
     val isSaving: Boolean = false,
@@ -83,6 +87,7 @@ class ComposeViewModel @Inject constructor(
     private val prefillDateIso: String = savedStateHandle.get<String>("dateIso").orEmpty()
     private val prefillOccasionRaw: String = savedStateHandle.get<String>("occasion").orEmpty()
     private val prefillPersonName: String = savedStateHandle.get<String>("personName").orEmpty()
+    private val prefillRelationshipRaw: String = savedStateHandle.get<String>("relationship").orEmpty()
 
     private val _uiState = MutableStateFlow(initialState())
     val uiState: StateFlow<ComposeUiState> = _uiState.asStateFlow()
@@ -139,7 +144,9 @@ class ComposeViewModel @Inject constructor(
             val scheduledAt = if (!nineAm.isAfter(nowLocal)) nowLocal.plusMinutes(15) else nineAm
             val occasion = runCatching { OccasionType.valueOf(prefillOccasionRaw) }
                 .getOrDefault(OccasionType.BIRTHDAY)
-            val templates = ImportantDateTemplates.templatesFor(occasion, prefillPersonName)
+            val relationship = runCatching { Relationship.valueOf(prefillRelationshipRaw) }.getOrNull()
+            val templates = ImportantDateTemplates.templatesFor(occasion, prefillPersonName, relationship)
+            val defaultTemplate = ImportantDateTemplates.defaultTemplateFor(occasion, prefillPersonName, relationship)
             val recipients = if (prefillAddress.isNotBlank()) {
                 listOf(Recipient(address = prefillAddress.trim(), displayName = prefillName.trim().ifEmpty { null }))
             } else {
@@ -150,12 +157,15 @@ class ComposeViewModel @Inject constructor(
                 platform = defaultPlatform,
                 installedPlatforms = installed,
                 recipients = recipients,
-                text = templates.firstOrNull()?.text.orEmpty(),
+                text = defaultTemplate.text,
                 scheduledAt = scheduledAt,
                 zoneId = zone,
                 recurrenceOption = RecurrenceOption.YEARLY,
                 weeklyDays = setOf(scheduledAt.dayOfWeek),
                 sourceEventKey = prefillEventKey.ifBlank { null },
+                prefillOccasion = occasion,
+                prefillPersonName = prefillPersonName,
+                selectedRelationship = relationship,
                 suggestedTemplates = templates,
             )
         }
@@ -227,6 +237,29 @@ class ComposeViewModel @Inject constructor(
 
     fun applyTemplate(template: MessageTemplate) {
         updateText(template.text)
+    }
+
+    fun selectPrefillRelationship(relationship: Relationship?) {
+        _uiState.update { state ->
+            val occasion = state.prefillOccasion ?: return@update state
+            val updatedTemplates = ImportantDateTemplates.templatesFor(
+                occasion = occasion,
+                personName = state.prefillPersonName,
+                relationship = relationship,
+            )
+            val defaultText = ImportantDateTemplates.defaultTemplateFor(
+                occasion = occasion,
+                personName = state.prefillPersonName,
+                relationship = relationship,
+            ).text
+            val prevTemplateTexts = state.suggestedTemplates.mapTo(hashSetOf()) { it.text }
+            val nextText = if (state.text.isBlank() || state.text in prevTemplateTexts) defaultText else state.text
+            state.copy(
+                selectedRelationship = relationship,
+                suggestedTemplates = updatedTemplates,
+                text = nextText,
+            )
+        }
     }
 
     fun setDate(date: LocalDate) {

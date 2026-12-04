@@ -28,6 +28,7 @@ data class Person(
     val telegramHandle: String? = null,
     val messengerHandle: String? = null,
     val createdAt: Instant,
+    val relationship: Relationship? = null,
 ) {
     val normalizedPhoneDigits: String?
         get() = phoneNumber
@@ -74,7 +75,18 @@ data class PeopleGroup(
     val icon: GroupIcon = GroupIcon.GROUPS,
     val color: GroupColor = GroupColor.BLUE,
     val createdAt: Instant,
-)
+) {
+    fun inferredRelationship(): Relationship? {
+        val n = name.lowercase()
+        return when {
+            icon == GroupIcon.FAMILY || "family" in n || "relative" in n || "parent" in n -> Relationship.FAMILY
+            icon == GroupIcon.CLASSMATES || "classmate" in n || "school" in n || "alumni" in n || "batch" in n -> Relationship.CLASSMATE
+            icon == GroupIcon.COLLEAGUES || "colleague" in n || "work" in n || "coworker" in n || "office" in n || "team" in n -> Relationship.COLLEAGUE
+            icon == GroupIcon.FRIENDS || "friend" in n || "buddy" in n || "bestie" in n -> Relationship.FRIEND
+            else -> null
+        }
+    }
+}
 
 data class GroupWithMembers(
     val group: PeopleGroup,
@@ -96,6 +108,7 @@ data class DeviceContactCandidate(
     val displayName: String,
     val phoneNumber: String,
     val label: String? = null,
+    val relationship: Relationship? = null,
 )
 
 data class GroupPreset(

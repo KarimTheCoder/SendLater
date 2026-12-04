@@ -10,6 +10,8 @@ import com.envobyte.autotext.domain.model.PeopleGroup
 import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.PersonWithGroups
 import com.envobyte.autotext.domain.model.Platform
+import com.envobyte.autotext.domain.model.Relationship
+import com.envobyte.autotext.domain.model.RelationshipOverride
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.SendLog
 import com.envobyte.autotext.domain.repository.DeviceContactsRepository
@@ -17,6 +19,7 @@ import com.envobyte.autotext.domain.repository.HiddenDatesRepository
 import com.envobyte.autotext.domain.repository.ImportantDatesRepository
 import com.envobyte.autotext.domain.repository.MessageRepository
 import com.envobyte.autotext.domain.repository.PeopleGroupRepository
+import com.envobyte.autotext.domain.repository.RelationshipRepository
 import com.envobyte.autotext.domain.repository.SendLogRepository
 import com.envobyte.autotext.domain.scheduler.CalendarReminderScheduler
 import com.envobyte.autotext.domain.scheduler.MessageScheduler
@@ -237,6 +240,35 @@ class FakeDeviceContactsRepository(
     var contacts: List<DeviceContactCandidate> = emptyList(),
 ) : DeviceContactsRepository {
     override suspend fun fetchDeviceContacts(): List<DeviceContactCandidate> = contacts
+}
+
+class FakeRelationshipRepository : RelationshipRepository {
+    private val overrides = MutableStateFlow<Map<String, RelationshipOverride>>(emptyMap())
+    private val dismissed = MutableStateFlow<Set<String>>(emptySet())
+
+    override fun observeOverrides(): Flow<List<RelationshipOverride>> =
+        overrides.map { it.values.toList() }
+
+    override suspend fun getOverrides(): List<RelationshipOverride> =
+        overrides.value.values.toList()
+
+    override suspend fun setOverride(personKey: String, relationship: Relationship?) {
+        overrides.value = overrides.value + (personKey to RelationshipOverride(personKey, relationship))
+    }
+
+    override suspend fun clearOverride(personKey: String) {
+        overrides.value = overrides.value - personKey
+    }
+
+    override fun observeDismissedSuggestions(): Flow<Set<String>> = dismissed
+
+    override suspend fun dismissSuggestion(suggestionKey: String) {
+        dismissed.value = dismissed.value + suggestionKey
+    }
+
+    override suspend fun clearDismissedSuggestion(suggestionKey: String) {
+        dismissed.value = dismissed.value - suggestionKey
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

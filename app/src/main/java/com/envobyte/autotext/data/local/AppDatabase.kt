@@ -101,6 +101,30 @@ interface PeopleGroupDao {
     suspend fun deleteMembership(groupId: Long, personId: Long)
 }
 
+@Dao
+interface RelationshipDao {
+    @Query("SELECT * FROM relationship_overrides")
+    fun observeOverrides(): Flow<List<RelationshipOverrideEntity>>
+
+    @Query("SELECT * FROM relationship_overrides")
+    suspend fun getOverrides(): List<RelationshipOverrideEntity>
+
+    @Upsert
+    suspend fun upsertOverride(entity: RelationshipOverrideEntity)
+
+    @Query("DELETE FROM relationship_overrides WHERE person_key = :personKey")
+    suspend fun deleteOverride(personKey: String)
+
+    @Query("SELECT suggestion_key FROM dismissed_group_suggestions")
+    fun observeDismissedSuggestions(): Flow<List<String>>
+
+    @Upsert
+    suspend fun upsertDismissed(entity: DismissedGroupSuggestionEntity)
+
+    @Query("DELETE FROM dismissed_group_suggestions WHERE suggestion_key = :suggestionKey")
+    suspend fun deleteDismissed(suggestionKey: String)
+}
+
 @Database(
     entities = [
         MessageEntity::class,
@@ -109,8 +133,10 @@ interface PeopleGroupDao {
         PeopleGroupEntity::class,
         PersonEntity::class,
         GroupMembershipEntity::class,
+        RelationshipOverrideEntity::class,
+        DismissedGroupSuggestionEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -118,6 +144,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun sendLogDao(): SendLogDao
     abstract fun hiddenDateDao(): HiddenDateDao
     abstract fun peopleGroupDao(): PeopleGroupDao
+    abstract fun relationshipDao(): RelationshipDao
 
     companion object {
         const val NAME = "autotext.db"
@@ -179,6 +206,29 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_group_memberships_person_id` ON `group_memberships` (`person_id`)",
+                )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `people` ADD COLUMN `relationship` TEXT DEFAULT NULL")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `relationship_overrides` (
+                        `person_key` TEXT NOT NULL,
+                        `relationship` TEXT,
+                        PRIMARY KEY(`person_key`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dismissed_group_suggestions` (
+                        `suggestion_key` TEXT NOT NULL,
+                        PRIMARY KEY(`suggestion_key`)
+                    )
+                    """.trimIndent(),
                 )
             }
         }

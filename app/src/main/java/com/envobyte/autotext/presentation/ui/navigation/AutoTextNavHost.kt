@@ -47,7 +47,7 @@ object Routes {
     const val ONBOARDING = "onboarding"
     const val HOME = "home?tab={tab}"
     const val COMPOSE =
-        "compose?messageId={messageId}&duplicate={duplicate}&eventKey={eventKey}&recipientAddress={recipientAddress}&recipientName={recipientName}&dateIso={dateIso}&occasion={occasion}&personName={personName}"
+        "compose?messageId={messageId}&duplicate={duplicate}&eventKey={eventKey}&recipientAddress={recipientAddress}&recipientName={recipientName}&dateIso={dateIso}&occasion={occasion}&personName={personName}&relationship={relationship}"
     const val DETAIL = "detail/{messageId}"
     const val GROUP_DETAIL = "groups/{groupId}"
     const val SETTINGS = "settings"
@@ -64,6 +64,7 @@ object Routes {
         append("&dateIso=").append(encode(prefill.dateIso))
         append("&occasion=").append(encode(prefill.occasion.name))
         append("&personName=").append(encode(prefill.personName))
+        append("&relationship=").append(encode(prefill.relationship?.name.orEmpty()))
     }
 
     fun detail(id: Long): String = "detail/$id"
@@ -200,6 +201,10 @@ fun AutoTextNavHost(
                     defaultValue = ""
                 },
                 navArgument("personName") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("relationship") {
                     type = NavType.StringType
                     defaultValue = ""
                 },

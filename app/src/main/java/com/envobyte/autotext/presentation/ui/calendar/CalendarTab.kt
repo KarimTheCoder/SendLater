@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,8 +32,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ScheduleSend
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -45,6 +49,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -73,11 +78,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.envobyte.autotext.R
 import com.envobyte.autotext.domain.model.DateSource
+import com.envobyte.autotext.domain.model.GroupSuggestion
 import com.envobyte.autotext.domain.model.HiddenDateRule
 import com.envobyte.autotext.domain.model.ImportantDate
 import com.envobyte.autotext.domain.model.OccasionType
 import com.envobyte.autotext.domain.model.PhoneOption
 import com.envobyte.autotext.domain.model.UpcomingImportantDate
+import com.envobyte.autotext.presentation.ui.components.RelationshipPickerDialog
+import com.envobyte.autotext.presentation.ui.components.relationshipLabel
 import com.envobyte.autotext.presentation.ui.theme.AutoTextTheme
 import com.envobyte.autotext.presentation.ui.theme.Dimens
 import java.time.DayOfWeek
@@ -125,6 +133,14 @@ fun CalendarTab(
         )
     }
 
+    state.pendingRelationshipItem?.let { relItem ->
+        RelationshipPickerDialog(
+            selected = relItem.relationship,
+            onSelect = { rel -> viewModel.selectRelationship(relItem, rel) },
+            onDismiss = viewModel::dismissRelationshipPicker,
+        )
+    }
+
     CalendarTabContent(
         state = state,
         onRequestBothPermissions = {
@@ -148,6 +164,9 @@ fun CalendarTab(
         onHideForYear = viewModel::hideForYear,
         onIgnorePermanently = viewModel::ignorePermanently,
         onUnhide = { item -> viewModel.unhide(item.date.eventKey) },
+        onRelationshipClick = viewModel::openRelationshipPicker,
+        onAcceptSuggestion = viewModel::acceptSuggestion,
+        onDismissSuggestion = viewModel::dismissSuggestion,
         modifier = modifier,
     )
 }
@@ -169,6 +188,9 @@ fun CalendarTabContent(
     onIgnorePermanently: (UpcomingImportantDate) -> Unit,
     onUnhide: (UpcomingImportantDate) -> Unit,
     modifier: Modifier = Modifier,
+    onRelationshipClick: (UpcomingImportantDate) -> Unit = {},
+    onAcceptSuggestion: (GroupSuggestion) -> Unit = {},
+    onDismissSuggestion: (GroupSuggestion) -> Unit = {},
 ) {
     if (!state.hasAnyPermission) {
         CalendarPermissionCard(
@@ -289,6 +311,9 @@ fun CalendarTabContent(
                         onHideForYear = { onHideForYear(item) },
                         onIgnorePermanently = { onIgnorePermanently(item) },
                         onUnhide = { onUnhide(item) },
+                        onRelationshipClick = { onRelationshipClick(item) },
+                        onAcceptSuggestion = { item.groupSuggestion?.let(onAcceptSuggestion) },
+                        onDismissSuggestion = { item.groupSuggestion?.let(onDismissSuggestion) },
                     )
                 }
             }
@@ -543,6 +568,7 @@ private fun DayCell(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImportantDateCard(
     item: UpcomingImportantDate,
@@ -551,6 +577,9 @@ private fun ImportantDateCard(
     onHideForYear: () -> Unit,
     onIgnorePermanently: () -> Unit,
     onUnhide: () -> Unit,
+    onRelationshipClick: () -> Unit,
+    onAcceptSuggestion: () -> Unit,
+    onDismissSuggestion: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -656,6 +685,54 @@ private fun ImportantDateCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+                verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+            ) {
+                AssistChip(
+                    onClick = onRelationshipClick,
+                    label = {
+                        Text(
+                            if (item.relationship != null) {
+                                relationshipLabel(item.relationship)
+                            } else {
+                                stringResource(R.string.rel_set_hint)
+                            },
+                        )
+                    },
+                )
+                item.groupSuggestion?.let { suggestion ->
+                    InputChip(
+                        selected = false,
+                        onClick = onAcceptSuggestion,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.GroupAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                stringResource(
+                                    R.string.calendar_add_to_group_chip,
+                                    suggestion.targetPreset.name,
+                                ),
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.calendar_dismiss_suggestion_cd),
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable(onClick = onDismissSuggestion),
+                            )
+                        },
+                    )
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

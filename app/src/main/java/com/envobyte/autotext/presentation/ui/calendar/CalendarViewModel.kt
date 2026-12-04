@@ -4,17 +4,28 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.envobyte.autotext.domain.gateway.CalendarPreferences
 import com.envobyte.autotext.domain.gateway.SystemCapabilities
+import com.envobyte.autotext.domain.model.GroupSuggestion
+import com.envobyte.autotext.domain.model.GroupWithMembers
 import com.envobyte.autotext.domain.model.ImportantDate
 import com.envobyte.autotext.domain.model.OccasionType
+import com.envobyte.autotext.domain.model.PersonWithGroups
 import com.envobyte.autotext.domain.model.PhoneOption
+import com.envobyte.autotext.domain.model.Relationship
+import com.envobyte.autotext.domain.model.RelationshipOverride
 import com.envobyte.autotext.domain.model.UpcomingImportantDate
 import com.envobyte.autotext.domain.repository.HiddenDatesRepository
 import com.envobyte.autotext.domain.repository.ImportantDatesRepository
+import com.envobyte.autotext.domain.repository.RelationshipRepository
 import com.envobyte.autotext.domain.scheduler.CalendarReminderScheduler
 import com.envobyte.autotext.domain.time.TimeProvider
+import com.envobyte.autotext.domain.usecase.AcceptGroupSuggestion
 import com.envobyte.autotext.domain.usecase.BuildUpcomingImportantDates
+import com.envobyte.autotext.domain.usecase.DismissGroupSuggestion
 import com.envobyte.autotext.domain.usecase.ManageHiddenDates
+import com.envobyte.autotext.domain.usecase.ObserveGroupsWithMembers
+import com.envobyte.autotext.domain.usecase.ObservePeopleWithGroups
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
+import com.envobyte.autotext.domain.usecase.SetRelationshipOverride
 import com.envobyte.autotext.domain.usecase.nextDailyReminderInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -38,11 +49,19 @@ data class ComposePrefill(
     val dateIso: String,
     val occasion: OccasionType,
     val personName: String,
+    val relationship: Relationship? = null,
 )
 
 sealed interface CalendarEvent {
     data class OpenCompose(val prefill: ComposePrefill) : CalendarEvent
 }
+
+private data class CalendarRelationContext(
+    val peopleWithGroups: List<PersonWithGroups>,
+    val groupsWithMembers: List<GroupWithMembers>,
+    val overrides: List<RelationshipOverride>,
+    val dismissed: Set<String>,
+)
 
 private data class CalendarControls(
     val isRefreshing: Boolean = false,
@@ -53,6 +72,7 @@ private data class CalendarControls(
     val selectedDate: LocalDate? = null,
     val showHidden: Boolean = false,
     val pendingPhonePickerEvent: UpcomingImportantDate? = null,
+    val pendingRelationshipItem: UpcomingImportantDate? = null,
 )
 
 data class CalendarDayMarker(
@@ -72,6 +92,7 @@ data class CalendarUiState(
     val visibleEvents: List<UpcomingImportantDate> = emptyList(),
     val hiddenCount: Int = 0,
     val pendingPhonePickerEvent: UpcomingImportantDate? = null,
+    val pendingRelationshipItem: UpcomingImportantDate? = null,
 ) {
     val hasAnyPermission: Boolean get() = hasContactsPermission || hasCalendarPermission
 }
@@ -81,8 +102,14 @@ class CalendarViewModel @Inject constructor(
     private val importantDatesRepository: ImportantDatesRepository,
     hiddenDatesRepository: HiddenDatesRepository,
     observeScheduledMessages: ObserveScheduledMessages,
+    observePeopleWithGroups: ObservePeopleWithGroups,
+    observeGroupsWithMembers: ObserveGroupsWithMembers,
+    relationshipRepository: RelationshipRepository,
     private val buildUpcoming: BuildUpcomingImportantDates,
     private val manageHiddenDates: ManageHiddenDates,
+    private val setRelationshipOverride: SetRelationshipOverride,
+    private val acceptGroupSuggestion: AcceptGroupSuggestion,
+    private val dismissGroupSuggestion: DismissGroupSuggestion,
     private val capabilities: SystemCapabilities,
     private val calendarPreferences: CalendarPreferences,
     private val reminderScheduler: CalendarReminderScheduler,
@@ -95,18 +122,31 @@ class CalendarViewModel @Inject constructor(
     private val _events = MutableSharedFlow<CalendarEvent>()
     val events: SharedFlow<CalendarEvent> = _events.asSharedFlow()
 
+    private val relationContext = combine(
+        observePeopleWithGroups(),
+        observeGroupsWithMembers(),
+        relationshipRepository.observeOverrides(),
+        relationshipRepository.observeDismissedSuggestions(),
+        ::CalendarRelationContext,
+    )
+
     val uiState: StateFlow<CalendarUiState> = combine(
         observeScheduledMessages(),
         hiddenDatesRepository.observeAll(),
         deviceDates,
+        relationContext,
         controls,
-    ) { messages, hiddenRules, dates, ctrl ->
+    ) { messages, hiddenRules, dates, relCtx, ctrl ->
         val today = time.now().atZone(time.zone()).toLocalDate()
         val allUpcoming = buildUpcoming(
             dates = dates,
             scheduledMessages = messages,
             hiddenRules = hiddenRules,
             today = today,
+            peopleWithGroups = relCtx.peopleWithGroups,
+            groupsWithMembers = relCtx.groupsWithMembers,
+            relationshipOverrides = relCtx.overrides,
+            dismissedSuggestions = relCtx.dismissed,
         )
         val hiddenCount = allUpcoming.count { it.isHidden }
         val nonFiltered = if (ctrl.showHidden) allUpcoming else allUpcoming.filterNot { it.isHidden }
@@ -132,6 +172,7 @@ class CalendarViewModel @Inject constructor(
             visibleEvents = filtered,
             hiddenCount = hiddenCount,
             pendingPhonePickerEvent = ctrl.pendingPhonePickerEvent,
+            pendingRelationshipItem = ctrl.pendingRelationshipItem,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -253,6 +294,37 @@ class CalendarViewModel @Inject constructor(
         }
     }
 
+    fun openRelationshipPicker(item: UpcomingImportantDate) {
+        controls.update { it.copy(pendingRelationshipItem = item) }
+    }
+
+    fun dismissRelationshipPicker() {
+        controls.update { it.copy(pendingRelationshipItem = null) }
+    }
+
+    fun selectRelationship(item: UpcomingImportantDate, relationship: Relationship?) {
+        controls.update { it.copy(pendingRelationshipItem = null) }
+        viewModelScope.launch {
+            setRelationshipOverride(
+                personName = item.date.personName,
+                relationship = relationship,
+                phoneNumbers = item.date.phoneOptions.map { it.number },
+            )
+        }
+    }
+
+    fun acceptSuggestion(suggestion: GroupSuggestion) {
+        viewModelScope.launch {
+            acceptGroupSuggestion(suggestion)
+        }
+    }
+
+    fun dismissSuggestion(suggestion: GroupSuggestion) {
+        viewModelScope.launch {
+            dismissGroupSuggestion(suggestion.suggestionKey)
+        }
+    }
+
     private fun emitOpenCompose(item: UpcomingImportantDate, phone: PhoneOption?) {
         viewModelScope.launch {
             _events.emit(
@@ -264,6 +336,7 @@ class CalendarViewModel @Inject constructor(
                         dateIso = item.nextOccurrence.toString(),
                         occasion = item.date.occasion,
                         personName = item.date.personName,
+                        relationship = item.relationship,
                     ),
                 ),
             )
