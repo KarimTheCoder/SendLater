@@ -84,6 +84,7 @@ fun SettingsScreen(
         onBatteryClick = { SystemSettingsIntents.openBatteryOptimizationSettings(context) },
         onAppDetailsClick = { SystemSettingsIntents.openAppDetailsSettings(context) },
         onToggleCalendarReminders = viewModel::setCalendarRemindersEnabled,
+        onToggleHolidayReminders = viewModel::setHolidayRemindersEnabled,
         onDisclosureClick = viewModel::showDisclosureReadOnly,
     )
 }
@@ -101,6 +102,7 @@ fun SettingsScreenContent(
     onBatteryClick: () -> Unit,
     onAppDetailsClick: () -> Unit = {},
     onToggleCalendarReminders: (Boolean) -> Unit = {},
+    onToggleHolidayReminders: (Boolean) -> Unit = {},
     onDisclosureClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -172,6 +174,18 @@ fun SettingsScreenContent(
                     },
                 ) {
                     Text(stringResource(R.string.settings_calendar_reminders_title))
+                }
+                ListItem(
+                    onClick = { onToggleHolidayReminders(!state.holidayRemindersEnabled) },
+                    supportingContent = { Text(stringResource(R.string.settings_holiday_reminders_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = state.holidayRemindersEnabled,
+                            onCheckedChange = onToggleHolidayReminders,
+                        )
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_holiday_reminders_title))
                 }
                 CapabilityRow(
                     title = stringResource(R.string.perm_contacts_title),

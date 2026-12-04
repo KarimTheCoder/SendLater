@@ -28,6 +28,7 @@ data class SettingsUiState(
     val contactsPermissionGranted: Boolean = false,
     val calendarPermissionGranted: Boolean = false,
     val calendarRemindersEnabled: Boolean = true,
+    val holidayRemindersEnabled: Boolean = true,
     val installedPlatforms: Set<Platform> = emptySet(),
     val showDisclosureDialog: Boolean = false,
     val pendingOpenSettingsAfterConsent: Boolean = false,
@@ -46,8 +47,12 @@ class SettingsViewModel @Inject constructor(
     val uiState: StateFlow<SettingsUiState> = combine(
         baseState,
         calendarPreferences.observeRemindersEnabled(),
-    ) { state, remindersEnabled ->
-        state.copy(calendarRemindersEnabled = remindersEnabled)
+        calendarPreferences.observeHolidayRemindersEnabled(),
+    ) { state, remindersEnabled, holidayRemindersEnabled ->
+        state.copy(
+            calendarRemindersEnabled = remindersEnabled,
+            holidayRemindersEnabled = holidayRemindersEnabled,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -76,11 +81,23 @@ class SettingsViewModel @Inject constructor(
     fun setCalendarRemindersEnabled(enabled: Boolean) {
         viewModelScope.launch {
             calendarPreferences.setRemindersEnabled(enabled)
-            if (enabled && (capabilities.hasContactsPermission() || capabilities.hasCalendarPermission())) {
-                reminderScheduler.scheduleDailyCheck(nextDailyReminderInstant(time.now(), time.zone()))
-            } else if (!enabled) {
-                reminderScheduler.cancelDailyCheck()
-            }
+            syncDailyReminderSchedule()
+        }
+    }
+
+    fun setHolidayRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            calendarPreferences.setHolidayRemindersEnabled(enabled)
+            syncDailyReminderSchedule()
+        }
+    }
+
+    private suspend fun syncDailyReminderSchedule() {
+        val anyEnabled = calendarPreferences.isAnyReminderEnabled()
+        if (anyEnabled && (capabilities.hasContactsPermission() || capabilities.hasCalendarPermission())) {
+            reminderScheduler.scheduleDailyCheck(nextDailyReminderInstant(time.now(), time.zone()))
+        } else if (!anyEnabled) {
+            reminderScheduler.cancelDailyCheck()
         }
     }
 

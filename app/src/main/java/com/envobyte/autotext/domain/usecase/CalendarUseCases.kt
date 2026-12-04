@@ -27,6 +27,7 @@ import java.time.temporal.ChronoUnit
 /** Merges Contacts and Calendar important dates on-device without duplicates. */
 object ImportantDateMerger {
     private data class MergeKey(
+        val isHoliday: Boolean,
         val personKey: String,
         val month: Int,
         val dayOfMonth: Int,
@@ -41,9 +42,10 @@ object ImportantDateMerger {
 
         for (contactDate in contactDates) {
             val key = MergeKey(
+                isHoliday = contactDate.isHoliday,
                 personKey = normalizeEventPersonKey(contactDate.personName),
-                month = contactDate.month,
-                dayOfMonth = contactDate.dayOfMonth,
+                month = if (contactDate.isHoliday) 0 else contactDate.month,
+                dayOfMonth = if (contactDate.isHoliday) 0 else contactDate.dayOfMonth,
             )
             val existing = byKey[key]
             if (existing == null) {
@@ -58,9 +60,10 @@ object ImportantDateMerger {
         for (calendarDate in calendarDates) {
             val normName = normalizeEventPersonKey(calendarDate.personName)
             val key = MergeKey(
+                isHoliday = calendarDate.isHoliday,
                 personKey = normName,
-                month = calendarDate.month,
-                dayOfMonth = calendarDate.dayOfMonth,
+                month = if (calendarDate.isHoliday) 0 else calendarDate.month,
+                dayOfMonth = if (calendarDate.isHoliday) 0 else calendarDate.dayOfMonth,
             )
             val existing = byKey[key]
             if (existing != null && existing.source == DateSource.CONTACTS) {
@@ -71,12 +74,18 @@ object ImportantDateMerger {
                 continue
             }
             if (existing == null) {
-                val matchedPhones = if (calendarDate.phoneOptions.isNotEmpty()) {
-                    calendarDate.phoneOptions
-                } else {
-                    uniqueContactPhonesByNormalizedName[normName].orEmpty()
+                val matchedPhones = when {
+                    calendarDate.isHoliday -> emptyList()
+                    calendarDate.phoneOptions.isNotEmpty() -> calendarDate.phoneOptions
+                    else -> uniqueContactPhonesByNormalizedName[normName].orEmpty()
                 }
                 byKey[key] = calendarDate.copy(phoneOptions = matchedPhones)
+            } else if (calendarDate.isHoliday) {
+                val keepNew = calendarDate.exactDate != null &&
+                    (existing.exactDate == null || calendarDate.exactDate.isBefore(existing.exactDate))
+                if (keepNew) {
+                    byKey[key] = calendarDate.copy(phoneOptions = emptyList())
+                }
             } else {
                 val mergedRel = pickHigherPriority(existing.detectedRelationship, calendarDate.detectedRelationship)
                 if (mergedRel != existing.detectedRelationship) {
@@ -117,47 +126,58 @@ class BuildUpcomingImportantDates(
         val overridesByKey = relationshipOverrides.associateBy(RelationshipOverride::personKey)
 
         return dates.map { date ->
-            val occurrence = nextOccurrenceOnOrAfter(date.month, date.dayOfMonth, today)
+            val occurrence = date.exactDate?.takeIf { !it.isBefore(today) }
+                ?: nextOccurrenceOnOrAfter(date.month, date.dayOfMonth, today)
             val daysUntil = ChronoUnit.DAYS.between(today, occurrence)
-            val matchedMessageId = findScheduledMatchId(date, occurrence, scheduledMessages)
+            val matchedMessages = findScheduledMatches(date, occurrence, scheduledMessages)
             val rule = rulesByKey[date.eventKey]?.takeIf {
                 it.hiddenForYear == null || it.hiddenForYear == occurrence.year
             }
-            val resolvedRel = RelationshipResolver.resolve(date, peopleWithGroups, overridesByKey)
-            val suggestion = buildGroupSuggestions.singleForDate(
-                date = date,
-                resolved = resolvedRel,
-                peopleWithGroups = peopleWithGroups,
-                groupsWithMembers = groupsWithMembers,
-                dismissedSuggestions = dismissedSuggestions,
-            )
+            val resolvedRel = if (date.isHoliday) {
+                null
+            } else {
+                RelationshipResolver.resolve(date, peopleWithGroups, overridesByKey)
+            }
+            val suggestion = if (date.isHoliday) {
+                null
+            } else {
+                buildGroupSuggestions.singleForDate(
+                    date = date,
+                    resolved = resolvedRel,
+                    peopleWithGroups = peopleWithGroups,
+                    groupsWithMembers = groupsWithMembers,
+                    dismissedSuggestions = dismissedSuggestions,
+                )
+            }
             UpcomingImportantDate(
                 date = date,
                 nextOccurrence = occurrence,
                 daysUntil = daysUntil,
-                scheduledMessageId = matchedMessageId,
+                scheduledMessageId = matchedMessages.firstOrNull()?.id,
                 hiddenRule = rule,
                 relationship = resolvedRel?.relationship,
                 relationshipSource = resolvedRel?.source,
                 groupSuggestion = suggestion,
+                scheduledMessages = matchedMessages,
             )
         }.sortedWith(
             compareBy<UpcomingImportantDate>({ it.daysUntil }, { it.date.personName.lowercase() }),
         )
     }
 
-    private fun findScheduledMatchId(
+    private fun findScheduledMatches(
         date: ImportantDate,
         occurrence: LocalDate,
         scheduledMessages: List<ScheduledMessage>,
-    ): Long? {
-        val directMatch = scheduledMessages.firstOrNull { msg ->
-            msg.sourceEventKey == date.eventKey && isActiveOrSentForYear(msg, occurrence.year)
-        }
-        if (directMatch != null) return directMatch.id
+    ): List<ScheduledMessage> {
+        val directMatches = scheduledMessages
+            .filter { msg -> msg.sourceEventKey == date.eventKey && isActiveOrSentForYear(msg, occurrence.year) }
+            .sortedBy(ScheduledMessage::anchor)
+        if (directMatches.isNotEmpty()) return directMatches
+        if (date.isHoliday) return emptyList()
 
         val eventPhones = date.phoneOptions.mapNotNull { normalizeDigits(it.number) }.toSet()
-        if (eventPhones.isEmpty()) return null
+        if (eventPhones.isEmpty()) return emptyList()
 
         val fallbackMatch = scheduledMessages.firstOrNull { msg ->
             msg.status in ACTIVE_STATUSES &&
@@ -168,7 +188,7 @@ class BuildUpcomingImportantDates(
                     normalized != null && normalized in eventPhones
                 }
         }
-        return fallbackMatch?.id
+        return listOfNotNull(fallbackMatch)
     }
 
     private fun isActiveOrSentForYear(message: ScheduledMessage, targetYear: Int): Boolean {
@@ -229,7 +249,9 @@ class FindDueCalendarReminders(
     private val time: TimeProvider,
 ) {
     suspend operator fun invoke(): List<DueCalendarReminder> {
-        if (!calendarPreferences.isRemindersEnabled()) return emptyList()
+        val personalEnabled = calendarPreferences.isRemindersEnabled()
+        val holidayEnabled = calendarPreferences.isHolidayRemindersEnabled()
+        if (!personalEnabled && !holidayEnabled) return emptyList()
 
         val dates = importantDatesRepository.fetchDeviceImportantDates()
         if (dates.isEmpty()) return emptyList()
@@ -244,6 +266,9 @@ class FindDueCalendarReminders(
         val alreadyNotified = calendarPreferences.getNotifiedMarkers()
 
         return upcoming.mapNotNull { item ->
+            if ((item.isHoliday && !holidayEnabled) || (!item.isHoliday && !personalEnabled)) {
+                return@mapNotNull null
+            }
             if (item.isScheduled || item.isHidden) return@mapNotNull null
             if (item.daysUntil !in REMINDER_LEAD_DAYS) return@mapNotNull null
             val lead = item.daysUntil.toInt()

@@ -37,7 +37,7 @@ class CalendarReminderReceiver : BroadcastReceiver() {
                     due.forEach(notifications::notifyCalendarReminder)
                     calendarPreferences.addNotifiedMarkers(due.map { it.marker }.toSet())
                 }
-                if (calendarPreferences.isRemindersEnabled()) {
+                if (calendarPreferences.isAnyReminderEnabled()) {
                     scheduler.scheduleDailyCheck(nextDailyReminderInstant(time.now(), time.zone()))
                 }
             } catch (e: CancellationException) {

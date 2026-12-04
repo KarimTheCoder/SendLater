@@ -30,6 +30,16 @@ class CalendarPreferencesImpl @Inject constructor(
         context.calendarPrefsStore.edit { it[KEY_REMINDERS_ENABLED] = enabled }
     }
 
+    override fun observeHolidayRemindersEnabled(): Flow<Boolean> =
+        context.calendarPrefsStore.data.map { it[KEY_HOLIDAY_REMINDERS_ENABLED] ?: true }
+
+    override suspend fun isHolidayRemindersEnabled(): Boolean =
+        context.calendarPrefsStore.data.first()[KEY_HOLIDAY_REMINDERS_ENABLED] ?: true
+
+    override suspend fun setHolidayRemindersEnabled(enabled: Boolean) {
+        context.calendarPrefsStore.edit { it[KEY_HOLIDAY_REMINDERS_ENABLED] = enabled }
+    }
+
     override suspend fun getNotifiedMarkers(): Set<String> =
         context.calendarPrefsStore.data.first()[KEY_NOTIFIED_MARKERS] ?: emptySet()
 
@@ -49,6 +59,7 @@ class CalendarPreferencesImpl @Inject constructor(
 
     private companion object {
         val KEY_REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
+        val KEY_HOLIDAY_REMINDERS_ENABLED = booleanPreferencesKey("holiday_reminders_enabled")
         val KEY_NOTIFIED_MARKERS = stringSetPreferencesKey("notified_markers")
         const val MAX_STORED_MARKERS = 200
     }

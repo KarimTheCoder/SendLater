@@ -293,6 +293,7 @@ class ContactsEventDataSource @Inject constructor(
                     } else {
                         "$personName's Special Date"
                     }
+                    OccasionType.HOLIDAY -> personName
                 }
                 val detected = relationsByContactId[contactId]
                     ?: RelationshipDetector.detectFromContactName(personName, nicknamesByContactId[contactId])

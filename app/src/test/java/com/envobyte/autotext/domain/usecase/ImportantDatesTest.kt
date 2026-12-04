@@ -10,8 +10,10 @@ import com.envobyte.autotext.domain.model.PhoneOption
 import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Recurrence
+import com.envobyte.autotext.domain.model.Relationship
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.TemplateTone
+import com.envobyte.autotext.domain.model.buildImportantDateKey
 import com.envobyte.autotext.domain.model.nextOccurrenceOnOrAfter
 import com.envobyte.autotext.fakes.FakeCalendarPreferences
 import com.envobyte.autotext.fakes.FakeHiddenDatesRepository
@@ -234,5 +236,116 @@ class ImportantDatesTest {
         val birthday = ImportantDateTemplates.templatesFor(OccasionType.BIRTHDAY, "Alex Smith")
         assertEquals(listOf(TemplateTone.WARM, TemplateTone.SHORT, TemplateTone.FORMAL), birthday.map { it.tone })
         assertTrue(birthday.all { "Alex" in it.text && "birthday" in it.text.lowercase() })
+    }
+
+    @Test
+    fun `holiday keys are date-independent, merge earliest exact date, support multiple messages, and separate reminder toggles`() = runTest {
+        val eidKey = buildImportantDateKey(OccasionType.HOLIDAY, "Eid al-Fitr", 3, 20)
+        assertEquals("HOLIDAY:eid al fitr", eidKey)
+        assertEquals(eidKey, buildImportantDateKey(OccasionType.HOLIDAY, "Eid al-Fitr", 3, 9))
+
+        val laterEid = ImportantDate(
+            eventKey = eidKey,
+            title = "Eid al-Fitr",
+            personName = "Eid al-Fitr",
+            occasion = OccasionType.HOLIDAY,
+            month = 3,
+            dayOfMonth = 20,
+            source = DateSource.CALENDAR,
+            phoneOptions = listOf(PhoneOption("+15551110000")),
+            exactDate = LocalDate.of(2027, 3, 20),
+        )
+        val earlierEid = ImportantDate(
+            eventKey = eidKey,
+            title = "Eid al-Fitr",
+            personName = "Eid al-Fitr",
+            occasion = OccasionType.HOLIDAY,
+            month = 3,
+            dayOfMonth = 31,
+            source = DateSource.CALENDAR,
+            exactDate = LocalDate.of(2026, 12, 6),
+        )
+        val merged = ImportantDateMerger.merge(
+            contactDates = emptyList(),
+            calendarDates = listOf(laterEid, earlierEid),
+            uniqueContactPhonesByNormalizedName = mapOf("eid al fitr" to listOf(PhoneOption("+15559990000"))),
+        )
+        assertEquals(1, merged.size)
+        assertEquals(LocalDate.of(2026, 12, 6), merged.single().exactDate)
+        assertTrue(merged.single().phoneOptions.isEmpty())
+
+        val zone = ZoneId.of("UTC")
+        val today = LocalDate.of(2026, 12, 4)
+        val msg1 = ScheduledMessage(
+            id = 101L,
+            platform = Platform.WHATSAPP,
+            recipients = listOf(Recipient("+15551112222", "Mom")),
+            text = "Eid Mubarak!",
+            anchor = LocalDateTime.of(2026, 12, 6, 9, 0),
+            zoneId = zone,
+            recurrence = Recurrence.None,
+            nextFireAt = Instant.parse("2026-12-06T09:00:00Z"),
+            status = MessageStatus.SCHEDULED,
+            askBeforeSend = false,
+            createdAt = Instant.parse("2026-12-04T00:00:00Z"),
+            sourceEventKey = eidKey,
+        )
+        val msg2 = msg1.copy(
+            id = 102L,
+            recipients = listOf(Recipient("+15553334444", "Dad")),
+            anchor = LocalDateTime.of(2026, 12, 6, 9, 30),
+        )
+        val upcoming = BuildUpcomingImportantDates().invoke(
+            dates = merged,
+            scheduledMessages = listOf(msg1, msg2),
+            hiddenRules = emptyList(),
+            today = today,
+        ).single()
+        assertEquals(2, upcoming.scheduledCount)
+        assertEquals(listOf(101L, 102L), upcoming.scheduledMessages.map { it.id })
+        assertNull(upcoming.relationship)
+        assertNull(upcoming.groupSuggestion)
+
+        // Year hide hides 2026, permanent hide hides any year.
+        val hiddenYearOnly = BuildUpcomingImportantDates().invoke(
+            dates = listOf(earlierEid),
+            scheduledMessages = emptyList(),
+            hiddenRules = listOf(HiddenDateRule(eidKey, hiddenForYear = 2026)),
+            today = today,
+        ).single()
+        assertTrue(hiddenYearOnly.isHidden)
+        val hiddenPermanent = BuildUpcomingImportantDates().invoke(
+            dates = listOf(laterEid),
+            scheduledMessages = emptyList(),
+            hiddenRules = listOf(HiddenDateRule(eidKey, hiddenForYear = null)),
+            today = LocalDate.of(2027, 3, 1),
+        ).single()
+        assertTrue(hiddenPermanent.isHidden)
+
+        // Independent personal vs holiday reminder toggles.
+        val now = LocalDateTime.of(2026, 12, 4, 9, 0).atZone(zone).toInstant()
+        val birthday = ImportantDate("BIRTHDAY:alex:12-04", "Alex's Birthday", "Alex", OccasionType.BIRTHDAY, 12, 4, null, DateSource.CONTACTS)
+        val datesRepo = FakeImportantDatesRepository(listOf(birthday, earlierEid))
+        val holidayOnlyPrefs = FakeCalendarPreferences(remindersEnabled = false, holidayRemindersEnabled = true)
+        val holidayDue = FindDueCalendarReminders(
+            datesRepo,
+            FakeMessageRepository(),
+            FakeHiddenDatesRepository(),
+            BuildUpcomingImportantDates(),
+            holidayOnlyPrefs,
+            FakeTime(now, zone),
+        ).invoke()
+        assertEquals(listOf(eidKey), holidayDue.map { it.upcoming.date.eventKey })
+    }
+
+    @Test
+    fun `holiday templates provide curated greetings, relationship adaptation, and fallback`() {
+        val eid = ImportantDateTemplates.templatesFor(OccasionType.HOLIDAY, "Eid al-Fitr")
+        assertTrue(eid.all { "Eid Mubarak" in it.text })
+        val diwali = ImportantDateTemplates.templatesFor(OccasionType.HOLIDAY, "Diwali", Relationship.BOSS)
+        assertEquals(TemplateTone.FORMAL, ImportantDateTemplates.defaultTemplateFor(OccasionType.HOLIDAY, "Diwali", Relationship.BOSS).tone)
+        assertTrue(diwali.first { it.tone == TemplateTone.FORMAL }.text.contains("continued success"))
+        val custom = ImportantDateTemplates.templatesFor(OccasionType.HOLIDAY, "Founder's Day")
+        assertTrue(custom.first { it.tone == TemplateTone.WARM }.text.contains("Happy Founder's Day!"))
     }
 }

@@ -27,7 +27,7 @@ class AutoTextApp : Application() {
         super.onCreate()
         notifications.createChannels()
         scope.launch {
-            if (calendarPreferences.isRemindersEnabled() &&
+            if (calendarPreferences.isAnyReminderEnabled() &&
                 (capabilities.hasContactsPermission() || capabilities.hasCalendarPermission())
             ) {
                 calendarReminderScheduler.scheduleDailyCheck(

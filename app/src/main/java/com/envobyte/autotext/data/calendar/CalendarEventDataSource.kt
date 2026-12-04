@@ -5,6 +5,7 @@ import android.provider.CalendarContract
 import com.envobyte.autotext.domain.gateway.SystemCapabilities
 import com.envobyte.autotext.domain.model.DateSource
 import com.envobyte.autotext.domain.model.ImportantDate
+import com.envobyte.autotext.domain.model.OccasionType
 import com.envobyte.autotext.domain.model.buildImportantDateKey
 import com.envobyte.autotext.domain.time.TimeProvider
 import com.envobyte.autotext.domain.usecase.RelationshipDetector
@@ -22,6 +23,7 @@ class CalendarEventDataSource @Inject constructor(
     private data class CalendarMeta(
         val displayName: String?,
         val isBirthdayCalendar: Boolean,
+        val isHolidayCalendar: Boolean,
     )
 
     fun load(): List<ImportantDate> {
@@ -59,10 +61,14 @@ class CalendarEventDataSource @Inject constructor(
                 val displayName = cursor.getString(nameIdx)
                 val accountName = cursor.getString(accountIdx)
                 val visible = cursor.getInt(visibleIdx) == 1
-                if (CalendarTitleParser.isHolidayCalendar(displayName, accountName)) continue
+                val isHolidayCal = CalendarTitleParser.isHolidayCalendar(displayName, accountName)
                 val isBirthdayCal = CalendarTitleParser.isBirthdayOrAnniversaryCalendar(displayName, accountName)
                 if (visible || isBirthdayCal) {
-                    result[id] = CalendarMeta(displayName = displayName, isBirthdayCalendar = isBirthdayCal)
+                    result[id] = CalendarMeta(
+                        displayName = displayName,
+                        isBirthdayCalendar = isBirthdayCal,
+                        isHolidayCalendar = isHolidayCal,
+                    )
                 }
             }
         }
@@ -102,7 +108,11 @@ class CalendarEventDataSource @Inject constructor(
                 val meta = calendars[calId] ?: continue
                 val title = cursor.getString(titleIdx)?.trim().orEmpty()
                 val description = cursor.getString(descIdx)?.trim()
-                val parsed = CalendarTitleParser.parse(title, meta.isBirthdayCalendar) ?: continue
+                val parsed = CalendarTitleParser.parse(
+                    title = title,
+                    fromBirthdayCalendar = meta.isBirthdayCalendar,
+                    fromHolidayCalendar = meta.isHolidayCalendar,
+                ) ?: continue
 
                 val beginMillis = cursor.getLong(beginIdx)
                 val isAllDay = cursor.getInt(allDayIdx) == 1
@@ -114,21 +124,34 @@ class CalendarEventDataSource @Inject constructor(
                     cursor.getString(tzIdx)?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: zone
                 }
                 val localDate = Instant.ofEpochMilli(beginMillis).atZone(dateZone).toLocalDate()
+                if (localDate.isBefore(today)) continue
+
                 val key = buildImportantDateKey(
                     occasion = parsed.occasion,
                     personName = parsed.personName,
                     month = localDate.monthValue,
                     dayOfMonth = localDate.dayOfMonth,
                 )
-                if (key !in datesByKey) {
-                    val detected = RelationshipDetector.detectFromText(
-                        title = title,
-                        description = description,
-                        calendarDisplayName = meta.displayName,
-                    ) ?: RelationshipDetector.detectFromContactName(parsed.personName)
+                val isHoliday = parsed.occasion == OccasionType.HOLIDAY
+                val existing = datesByKey[key]
+                val shouldWrite = if (isHoliday) {
+                    existing == null || existing.exactDate == null || localDate.isBefore(existing.exactDate)
+                } else {
+                    existing == null
+                }
+                if (shouldWrite) {
+                    val detected = if (isHoliday) {
+                        null
+                    } else {
+                        RelationshipDetector.detectFromText(
+                            title = title,
+                            description = description,
+                            calendarDisplayName = meta.displayName,
+                        ) ?: RelationshipDetector.detectFromContactName(parsed.personName)
+                    }
                     datesByKey[key] = ImportantDate(
                         eventKey = key,
-                        title = title,
+                        title = if (isHoliday) parsed.personName else title,
                         personName = parsed.personName,
                         occasion = parsed.occasion,
                         month = localDate.monthValue,
@@ -137,6 +160,7 @@ class CalendarEventDataSource @Inject constructor(
                         source = DateSource.CALENDAR,
                         phoneOptions = emptyList(),
                         detectedRelationship = detected,
+                        exactDate = if (isHoliday) localDate else null,
                     )
                 }
             }

@@ -32,7 +32,7 @@ class BootReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 rescheduleAll()
-                if (calendarPreferences.isRemindersEnabled()) {
+                if (calendarPreferences.isAnyReminderEnabled()) {
                     calendarReminderScheduler.scheduleDailyCheck(
                         nextDailyReminderInstant(time.now(), time.zone()),
                     )

@@ -160,7 +160,7 @@ class ComposeViewModel @Inject constructor(
                 text = defaultTemplate.text,
                 scheduledAt = scheduledAt,
                 zoneId = zone,
-                recurrenceOption = RecurrenceOption.YEARLY,
+                recurrenceOption = if (occasion == OccasionType.HOLIDAY) RecurrenceOption.NONE else RecurrenceOption.YEARLY,
                 weeklyDays = setOf(scheduledAt.dayOfWeek),
                 sourceEventKey = prefillEventKey.ifBlank { null },
                 prefillOccasion = occasion,

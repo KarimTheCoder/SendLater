@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ScheduleSend
 import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Event
@@ -85,6 +86,8 @@ import com.envobyte.autotext.domain.model.OccasionType
 import com.envobyte.autotext.domain.model.PhoneOption
 import com.envobyte.autotext.domain.model.UpcomingImportantDate
 import com.envobyte.autotext.presentation.ui.components.RelationshipPickerDialog
+import com.envobyte.autotext.presentation.ui.components.formatDate
+import com.envobyte.autotext.presentation.ui.components.formatTime
 import com.envobyte.autotext.presentation.ui.components.relationshipLabel
 import com.envobyte.autotext.presentation.ui.theme.AutoTextTheme
 import com.envobyte.autotext.presentation.ui.theme.Dimens
@@ -141,6 +144,17 @@ fun CalendarTab(
         )
     }
 
+    state.pendingScheduledPickerItem?.let { holidayItem ->
+        ScheduledMessagesPickerDialog(
+            item = holidayItem,
+            onSelectMessage = { msgId ->
+                viewModel.dismissScheduledPicker()
+                onOpenScheduledMessage(msgId)
+            },
+            onDismiss = viewModel::dismissScheduledPicker,
+        )
+    }
+
     CalendarTabContent(
         state = state,
         onRequestBothPermissions = {
@@ -158,9 +172,17 @@ fun CalendarTab(
         onNextMonth = viewModel::nextMonth,
         onJumpToToday = viewModel::jumpToToday,
         onSelectDate = viewModel::selectDate,
+        onSelectFilter = viewModel::selectFilter,
         onToggleShowHidden = viewModel::toggleShowHidden,
         onScheduleClick = viewModel::onScheduleClick,
-        onOpenScheduledMessage = onOpenScheduledMessage,
+        onOpenScheduledMessages = { item ->
+            val messages = item.scheduledMessages
+            when {
+                messages.size > 1 -> viewModel.openScheduledPicker(item)
+                messages.size == 1 -> onOpenScheduledMessage(messages.first().id)
+                else -> item.scheduledMessageId?.let(onOpenScheduledMessage)
+            }
+        },
         onHideForYear = viewModel::hideForYear,
         onIgnorePermanently = viewModel::ignorePermanently,
         onUnhide = { item -> viewModel.unhide(item.date.eventKey) },
@@ -171,6 +193,7 @@ fun CalendarTab(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CalendarTabContent(
     state: CalendarUiState,
@@ -183,11 +206,13 @@ fun CalendarTabContent(
     onSelectDate: (LocalDate?) -> Unit,
     onToggleShowHidden: () -> Unit,
     onScheduleClick: (UpcomingImportantDate) -> Unit,
-    onOpenScheduledMessage: (Long) -> Unit,
+    onOpenScheduledMessage: (Long) -> Unit = {},
     onHideForYear: (UpcomingImportantDate) -> Unit,
     onIgnorePermanently: (UpcomingImportantDate) -> Unit,
     onUnhide: (UpcomingImportantDate) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectFilter: (CalendarFilter) -> Unit = {},
+    onOpenScheduledMessages: ((UpcomingImportantDate) -> Unit)? = null,
     onRelationshipClick: (UpcomingImportantDate) -> Unit = {},
     onAcceptSuggestion: (GroupSuggestion) -> Unit = {},
     onDismissSuggestion: (GroupSuggestion) -> Unit = {},
@@ -246,6 +271,13 @@ fun CalendarTabContent(
                 )
             }
 
+            item("category_filter_row") {
+                CalendarCategoryFilterRow(
+                    selected = state.selectedFilter,
+                    onSelectFilter = onSelectFilter,
+                )
+            }
+
             if (state.selectedDate != null || state.hiddenCount > 0) {
                 item("filter_row") {
                     Row(
@@ -271,8 +303,84 @@ fun CalendarTabContent(
                 }
             }
 
+            val handleOpenScheduled: (UpcomingImportantDate) -> Unit = { item ->
+                if (onOpenScheduledMessages != null) {
+                    onOpenScheduledMessages(item)
+                } else {
+                    item.scheduledMessageId?.let(onOpenScheduledMessage)
+                }
+            }
+
+            val bannerKeys = if (state.upcomingHolidays.isNotEmpty()) {
+                state.upcomingHolidays.mapTo(hashSetOf()) { it.date.eventKey }
+            } else {
+                emptySet()
+            }
+            val remainingEvents = if (bannerKeys.isEmpty()) {
+                state.visibleEvents
+            } else {
+                state.visibleEvents.filterNot { it.date.eventKey in bannerKeys }
+            }
+
+            if (state.upcomingHolidays.isNotEmpty()) {
+                item("upcoming_holidays_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.calendar_section_upcoming_holidays),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (state.totalHolidayCount > state.upcomingHolidays.size) {
+                            TextButton(onClick = { onSelectFilter(CalendarFilter.HOLIDAYS) }) {
+                                Text(stringResource(R.string.calendar_action_view_all))
+                            }
+                        }
+                    }
+                }
+                items(
+                    items = state.upcomingHolidays,
+                    key = { "upcoming_holiday_${it.date.eventKey}" },
+                ) { item ->
+                    ImportantDateCard(
+                        item = item,
+                        onScheduleClick = { onScheduleClick(item) },
+                        onOpenScheduledMessage = { handleOpenScheduled(item) },
+                        onHideForYear = { onHideForYear(item) },
+                        onIgnorePermanently = { onIgnorePermanently(item) },
+                        onUnhide = { onUnhide(item) },
+                        onRelationshipClick = { onRelationshipClick(item) },
+                        onAcceptSuggestion = { item.groupSuggestion?.let(onAcceptSuggestion) },
+                        onDismissSuggestion = { item.groupSuggestion?.let(onDismissSuggestion) },
+                    )
+                }
+                if (remainingEvents.isNotEmpty()) {
+                    item("upcoming_dates_header") {
+                        Text(
+                            text = stringResource(R.string.calendar_section_upcoming_dates),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = Dimens.SpaceXs),
+                        )
+                    }
+                }
+            }
+
             if (state.visibleEvents.isEmpty()) {
                 item("empty") {
+                    val emptyTitle = if (state.selectedFilter == CalendarFilter.HOLIDAYS && state.selectedDate == null) {
+                        stringResource(R.string.calendar_holiday_empty_title)
+                    } else {
+                        stringResource(R.string.calendar_empty_title)
+                    }
+                    val emptyBody = when {
+                        state.selectedDate != null -> stringResource(R.string.calendar_empty_filtered_body)
+                        state.selectedFilter == CalendarFilter.HOLIDAYS -> stringResource(R.string.calendar_holiday_empty_body)
+                        else -> stringResource(R.string.calendar_empty_body)
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -280,17 +388,13 @@ fun CalendarTabContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = stringResource(R.string.calendar_empty_title),
+                            text = emptyTitle,
                             style = MaterialTheme.typography.titleMedium,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(Dimens.SpaceXs))
                         Text(
-                            text = if (state.selectedDate != null) {
-                                stringResource(R.string.calendar_empty_filtered_body)
-                            } else {
-                                stringResource(R.string.calendar_empty_body)
-                            },
+                            text = emptyBody,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -299,15 +403,13 @@ fun CalendarTabContent(
                 }
             } else {
                 items(
-                    items = state.visibleEvents,
+                    items = remainingEvents,
                     key = { it.date.eventKey },
                 ) { item ->
                     ImportantDateCard(
                         item = item,
                         onScheduleClick = { onScheduleClick(item) },
-                        onOpenScheduledMessage = {
-                            item.scheduledMessageId?.let(onOpenScheduledMessage)
-                        },
+                        onOpenScheduledMessage = { handleOpenScheduled(item) },
                         onHideForYear = { onHideForYear(item) },
                         onIgnorePermanently = { onIgnorePermanently(item) },
                         onUnhide = { onUnhide(item) },
@@ -551,18 +653,65 @@ private fun DayCell(
             fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
             color = textColor,
         )
-        if (marker != null && (marker.hasUnscheduled || marker.hasScheduled)) {
+        if (marker != null && (marker.hasUnscheduled || marker.hasScheduled || marker.hasHoliday)) {
+            val hasPersonal = marker.hasUnscheduled || marker.hasScheduled
             Spacer(Modifier.height(2.dp))
-            val dotColor = when {
-                isSelected -> MaterialTheme.colorScheme.onPrimary
-                marker.hasUnscheduled -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.tertiary
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (hasPersonal) {
+                    val dotColor = when {
+                        isSelected -> MaterialTheme.colorScheme.onPrimary
+                        marker.hasUnscheduled -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.tertiary
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(dotColor),
+                    )
+                }
+                if (marker.hasHoliday) {
+                    val holidayDotColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(holidayDotColor),
+                    )
+                }
             }
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(dotColor),
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CalendarCategoryFilterRow(
+    selected: CalendarFilter,
+    onSelectFilter: (CalendarFilter) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+        verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+    ) {
+        CalendarFilter.entries.forEach { filter ->
+            val labelRes = when (filter) {
+                CalendarFilter.ALL -> R.string.calendar_filter_all
+                CalendarFilter.HOLIDAYS -> R.string.calendar_filter_holidays
+                CalendarFilter.PERSONAL -> R.string.calendar_filter_personal
+            }
+            FilterChip(
+                selected = selected == filter,
+                onClick = { onSelectFilter(filter) },
+                label = { Text(stringResource(labelRes)) },
             )
         }
     }
@@ -599,10 +748,21 @@ private fun ImportantDateCard(
                     OccasionType.BIRTHDAY -> Icons.Filled.Cake to stringResource(R.string.occasion_birthday)
                     OccasionType.ANNIVERSARY -> Icons.Filled.Favorite to stringResource(R.string.occasion_anniversary)
                     OccasionType.SPECIAL_DATE -> Icons.Filled.Event to stringResource(R.string.occasion_special_date)
+                    OccasionType.HOLIDAY -> Icons.Filled.Celebration to stringResource(R.string.occasion_holiday)
+                }
+                val badgeContainerColor = if (item.isHoliday) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.secondaryContainer
+                }
+                val badgeContentColor = if (item.isHoliday) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
                 }
                 Surface(
                     shape = RoundedCornerShape(Dimens.SpaceSm),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    color = badgeContainerColor,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = Dimens.SpaceSm, vertical = Dimens.SpaceXs),
@@ -613,12 +773,12 @@ private fun ImportantDateCard(
                             imageVector = icon,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            tint = badgeContentColor,
                         )
                         Text(
                             text = occasionLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = badgeContentColor,
                         )
                     }
                 }
@@ -686,51 +846,53 @@ private fun ImportantDateCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
-                verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
-            ) {
-                AssistChip(
-                    onClick = onRelationshipClick,
-                    label = {
-                        Text(
-                            if (item.relationship != null) {
-                                relationshipLabel(item.relationship)
-                            } else {
-                                stringResource(R.string.rel_set_hint)
-                            },
-                        )
-                    },
-                )
-                item.groupSuggestion?.let { suggestion ->
-                    InputChip(
-                        selected = false,
-                        onClick = onAcceptSuggestion,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.GroupAdd,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
+            if (!item.isHoliday) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+                ) {
+                    AssistChip(
+                        onClick = onRelationshipClick,
                         label = {
                             Text(
-                                stringResource(
-                                    R.string.calendar_add_to_group_chip,
-                                    suggestion.targetPreset.name,
-                                ),
-                            )
-                        },
-                        trailingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.calendar_dismiss_suggestion_cd),
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clickable(onClick = onDismissSuggestion),
+                                if (item.relationship != null) {
+                                    relationshipLabel(item.relationship)
+                                } else {
+                                    stringResource(R.string.rel_set_hint)
+                                },
                             )
                         },
                     )
+                    item.groupSuggestion?.let { suggestion ->
+                        InputChip(
+                            selected = false,
+                            onClick = onAcceptSuggestion,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.GroupAdd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        R.string.calendar_add_to_group_chip,
+                                        suggestion.targetPreset.name,
+                                    ),
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.calendar_dismiss_suggestion_cd),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable(onClick = onDismissSuggestion),
+                                )
+                            },
+                        )
+                    }
                 }
             }
 
@@ -745,17 +907,61 @@ private fun ImportantDateCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    val phoneSummary = item.date.phoneOptions.firstOrNull()?.number
-                        ?: stringResource(R.string.calendar_no_phone_hint)
+                    val subtitleSummary = if (item.isHoliday) {
+                        stringResource(R.string.calendar_holiday_recipients_hint)
+                    } else {
+                        item.date.phoneOptions.firstOrNull()?.number
+                            ?: stringResource(R.string.calendar_no_phone_hint)
+                    }
                     Text(
-                        text = phoneSummary,
+                        text = subtitleSummary,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (item.isScheduled) {
+                if (item.isHoliday) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (item.scheduledCount > 0) {
+                            FilledTonalButton(onClick = onOpenScheduledMessage) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(Dimens.SpaceXs))
+                                Text(
+                                    pluralStringResource(
+                                        R.plurals.calendar_holiday_scheduled_count,
+                                        item.scheduledCount,
+                                        item.scheduledCount,
+                                    ),
+                                )
+                            }
+                        }
+                        Button(onClick = onScheduleClick) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ScheduleSend,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(Dimens.SpaceXs))
+                            Text(
+                                stringResource(
+                                    if (item.scheduledCount > 0) {
+                                        R.string.calendar_action_schedule_another
+                                    } else {
+                                        R.string.calendar_action_schedule
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                } else if (item.isScheduled) {
                     FilledTonalButton(onClick = onOpenScheduledMessage) {
                         Icon(
                             imageVector = Icons.Filled.CheckCircle,
@@ -822,6 +1028,42 @@ private fun PhoneNumberPickerDialog(
     )
 }
 
+@Composable
+private fun ScheduledMessagesPickerDialog(
+    item: UpcomingImportantDate,
+    onSelectMessage: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.calendar_holiday_messages_title, item.date.title)) },
+        text = {
+            Column {
+                item.scheduledMessages.forEach { message ->
+                    val recipientLabel = message.recipients.joinToString(", ") { it.label }
+                    ListItem(
+                        modifier = Modifier.clickable { onSelectMessage(message.id) },
+                        supportingContent = {
+                            Text("${formatDate(message.anchor)} · ${formatTime(message.anchor)}")
+                        },
+                    ) {
+                        Text(
+                            text = recipientLabel.ifEmpty { message.text },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
@@ -846,6 +1088,23 @@ private fun CalendarTabPreview() {
         dayOfMonth = 12,
         source = DateSource.CALENDAR,
     )
+    val christmasHoliday = ImportantDate(
+        eventKey = "HOLIDAY:christmas day",
+        title = "Christmas Day",
+        personName = "Christmas Day",
+        occasion = OccasionType.HOLIDAY,
+        month = 12,
+        dayOfMonth = 25,
+        source = DateSource.CALENDAR,
+        exactDate = LocalDate.of(2026, 12, 25),
+    )
+    val holidayItem = UpcomingImportantDate(
+        date = christmasHoliday,
+        nextOccurrence = LocalDate.of(2026, 12, 25),
+        daysUntil = 21,
+        scheduledMessageId = 55L,
+        hiddenRule = null,
+    )
     AutoTextTheme(dynamicColor = false) {
         CalendarTabContent(
             state = CalendarUiState(
@@ -857,7 +1116,10 @@ private fun CalendarTabPreview() {
                 dayMarkers = mapOf(
                     6 to CalendarDayMarker(hasUnscheduled = true, hasScheduled = false),
                     12 to CalendarDayMarker(hasUnscheduled = false, hasScheduled = true),
+                    25 to CalendarDayMarker(hasHoliday = true),
                 ),
+                upcomingHolidays = listOf(holidayItem),
+                totalHolidayCount = 1,
                 visibleEvents = listOf(
                     UpcomingImportantDate(
                         date = alexBirthday,
@@ -873,6 +1135,7 @@ private fun CalendarTabPreview() {
                         scheduledMessageId = 10L,
                         hiddenRule = HiddenDateRule("x", null),
                     ),
+                    holidayItem,
                 ),
             ),
             onRequestBothPermissions = {},

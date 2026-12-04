@@ -129,4 +129,27 @@ class ComposeViewModelTest {
         assertEquals(Relationship.PARTNER, switched.selectedRelationship)
         assertTrue(switched.text.contains("my love"))
     }
+
+    @Test
+    fun `holiday prefill sets None recurrence, empty recipients, curated holiday templates, and adapts tone`() = runTest {
+        val prefillHandle = SavedStateHandle(
+            mapOf(
+                "eventKey" to "HOLIDAY:christmas day",
+                "recipientAddress" to "",
+                "recipientName" to "",
+                "dateIso" to "2026-12-25",
+                "occasion" to "HOLIDAY",
+                "personName" to "Christmas Day",
+            ),
+        )
+        val vm = createViewModel(prefillHandle)
+        val initial = vm.uiState.value
+        assertEquals(RecurrenceOption.NONE, initial.recurrenceOption)
+        assertTrue(initial.recipients.isEmpty())
+        assertEquals(LocalDateTime.parse("2026-12-25T09:00"), initial.scheduledAt)
+        assertTrue(initial.text.contains("Christmas"))
+
+        vm.selectPrefillRelationship(Relationship.PARTNER)
+        assertTrue(vm.uiState.value.text.contains("celebrate this day with you"))
+    }
 }

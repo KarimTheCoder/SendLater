@@ -42,6 +42,12 @@ import java.time.LocalDate
 import java.time.YearMonth
 import javax.inject.Inject
 
+enum class CalendarFilter {
+    ALL,
+    HOLIDAYS,
+    PERSONAL,
+}
+
 data class ComposePrefill(
     val eventKey: String,
     val recipientAddress: String?,
@@ -70,14 +76,17 @@ private data class CalendarControls(
     val hasCalendarPermission: Boolean = false,
     val selectedMonth: YearMonth = YearMonth.now(),
     val selectedDate: LocalDate? = null,
+    val selectedFilter: CalendarFilter = CalendarFilter.ALL,
     val showHidden: Boolean = false,
     val pendingPhonePickerEvent: UpcomingImportantDate? = null,
     val pendingRelationshipItem: UpcomingImportantDate? = null,
+    val pendingScheduledPickerItem: UpcomingImportantDate? = null,
 )
 
 data class CalendarDayMarker(
-    val hasUnscheduled: Boolean,
-    val hasScheduled: Boolean,
+    val hasUnscheduled: Boolean = false,
+    val hasScheduled: Boolean = false,
+    val hasHoliday: Boolean = false,
 )
 
 data class CalendarUiState(
@@ -87,12 +96,16 @@ data class CalendarUiState(
     val hasCalendarPermission: Boolean = false,
     val selectedMonth: YearMonth = YearMonth.now(),
     val selectedDate: LocalDate? = null,
+    val selectedFilter: CalendarFilter = CalendarFilter.ALL,
     val showHidden: Boolean = false,
     val dayMarkers: Map<Int, CalendarDayMarker> = emptyMap(),
+    val upcomingHolidays: List<UpcomingImportantDate> = emptyList(),
+    val totalHolidayCount: Int = 0,
     val visibleEvents: List<UpcomingImportantDate> = emptyList(),
     val hiddenCount: Int = 0,
     val pendingPhonePickerEvent: UpcomingImportantDate? = null,
     val pendingRelationshipItem: UpcomingImportantDate? = null,
+    val pendingScheduledPickerItem: UpcomingImportantDate? = null,
 ) {
     val hasAnyPermission: Boolean get() = hasContactsPermission || hasCalendarPermission
 }
@@ -150,15 +163,32 @@ class CalendarViewModel @Inject constructor(
         )
         val hiddenCount = allUpcoming.count { it.isHidden }
         val nonFiltered = if (ctrl.showHidden) allUpcoming else allUpcoming.filterNot { it.isHidden }
+        val totalHolidayCount = nonFiltered.count { it.isHoliday }
+        val upcomingHolidays = if (ctrl.selectedFilter == CalendarFilter.ALL && ctrl.selectedDate == null) {
+            nonFiltered
+                .filter { it.isHoliday && it.daysUntil in 0L..UPCOMING_HOLIDAY_WINDOW_DAYS }
+                .take(MAX_UPCOMING_HOLIDAYS_BANNER)
+        } else {
+            emptyList()
+        }
+        val filterApplied = when (ctrl.selectedFilter) {
+            CalendarFilter.ALL -> nonFiltered
+            CalendarFilter.HOLIDAYS -> nonFiltered.filter { it.isHoliday }
+            CalendarFilter.PERSONAL -> nonFiltered.filterNot { it.isHoliday }
+        }
 
-        val markers = computeMonthMarkers(nonFiltered, ctrl.selectedMonth)
+        val markers = computeMonthMarkers(filterApplied, ctrl.selectedMonth)
         val filtered = ctrl.selectedDate?.let { picked ->
             val pickedYm = YearMonth.from(picked)
-            nonFiltered.filter { item ->
-                item.date.month == picked.monthValue &&
-                    minOf(item.date.dayOfMonth, pickedYm.lengthOfMonth()) == picked.dayOfMonth
+            filterApplied.filter { item ->
+                if (item.date.exactDate != null) {
+                    item.nextOccurrence == picked
+                } else {
+                    item.date.month == picked.monthValue &&
+                        minOf(item.date.dayOfMonth, pickedYm.lengthOfMonth()) == picked.dayOfMonth
+                }
             }
-        } ?: nonFiltered
+        } ?: filterApplied
 
         CalendarUiState(
             isLoading = !ctrl.hasLoadedOnce && ctrl.isRefreshing,
@@ -167,12 +197,16 @@ class CalendarViewModel @Inject constructor(
             hasCalendarPermission = ctrl.hasCalendarPermission,
             selectedMonth = ctrl.selectedMonth,
             selectedDate = ctrl.selectedDate,
+            selectedFilter = ctrl.selectedFilter,
             showHidden = ctrl.showHidden,
             dayMarkers = markers,
+            upcomingHolidays = upcomingHolidays,
+            totalHolidayCount = totalHolidayCount,
             visibleEvents = filtered,
             hiddenCount = hiddenCount,
             pendingPhonePickerEvent = ctrl.pendingPhonePickerEvent,
             pendingRelationshipItem = ctrl.pendingRelationshipItem,
+            pendingScheduledPickerItem = ctrl.pendingScheduledPickerItem,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -212,7 +246,7 @@ class CalendarViewModel @Inject constructor(
             } else {
                 emptyList()
             }
-            if ((contactsGranted || calendarGranted) && calendarPreferences.isRemindersEnabled()) {
+            if ((contactsGranted || calendarGranted) && calendarPreferences.isAnyReminderEnabled()) {
                 reminderScheduler.scheduleDailyCheck(nextDailyReminderInstant(time.now(), time.zone()))
             }
             deviceDates.value = loaded
@@ -255,6 +289,18 @@ class CalendarViewModel @Inject constructor(
 
     fun toggleShowHidden() {
         controls.update { it.copy(showHidden = !it.showHidden) }
+    }
+
+    fun selectFilter(filter: CalendarFilter) {
+        controls.update { it.copy(selectedFilter = filter) }
+    }
+
+    fun openScheduledPicker(item: UpcomingImportantDate) {
+        controls.update { it.copy(pendingScheduledPickerItem = item) }
+    }
+
+    fun dismissScheduledPicker() {
+        controls.update { it.copy(pendingScheduledPickerItem = null) }
     }
 
     fun onScheduleClick(item: UpcomingImportantDate) {
@@ -349,14 +395,27 @@ class CalendarViewModel @Inject constructor(
     ): Map<Int, CalendarDayMarker> {
         val result = hashMapOf<Int, CalendarDayMarker>()
         for (item in events) {
-            if (item.date.month != month.monthValue) continue
-            val day = minOf(item.date.dayOfMonth, month.lengthOfMonth())
+            val day = if (item.date.exactDate != null) {
+                if (item.nextOccurrence.year != month.year || item.nextOccurrence.monthValue != month.monthValue) {
+                    continue
+                }
+                item.nextOccurrence.dayOfMonth
+            } else {
+                if (item.date.month != month.monthValue) continue
+                minOf(item.date.dayOfMonth, month.lengthOfMonth())
+            }
             val prev = result[day]
             result[day] = CalendarDayMarker(
-                hasUnscheduled = (prev?.hasUnscheduled == true) || !item.isScheduled,
-                hasScheduled = (prev?.hasScheduled == true) || item.isScheduled,
+                hasUnscheduled = (prev?.hasUnscheduled == true) || (!item.isHoliday && !item.isScheduled),
+                hasScheduled = (prev?.hasScheduled == true) || (!item.isHoliday && item.isScheduled),
+                hasHoliday = (prev?.hasHoliday == true) || item.isHoliday,
             )
         }
         return result
+    }
+
+    private companion object {
+        const val UPCOMING_HOLIDAY_WINDOW_DAYS = 60L
+        const val MAX_UPCOMING_HOLIDAYS_BANNER = 3
     }
 }

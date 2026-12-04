@@ -210,22 +210,36 @@ class SendNotifications @Inject constructor(
         if (!canPost()) return
         val upcoming = reminder.upcoming
         val date = upcoming.date
-        val occasionText = when (date.occasion) {
-            OccasionType.BIRTHDAY -> context.getString(R.string.occasion_birthday)
-            OccasionType.ANNIVERSARY -> context.getString(R.string.occasion_anniversary)
-            OccasionType.SPECIAL_DATE -> context.getString(R.string.occasion_special_date)
-        }
-        val title = if (reminder.leadDays == 0) {
-            context.getString(R.string.notif_calendar_today_title, date.personName, occasionText)
+        val (title, body) = if (date.occasion == OccasionType.HOLIDAY) {
+            val holidayTitle = if (reminder.leadDays == 0) {
+                context.getString(R.string.notif_holiday_today_title, date.personName)
+            } else {
+                context.getString(
+                    R.string.notif_holiday_upcoming_title,
+                    date.personName,
+                    reminder.leadDays,
+                )
+            }
+            holidayTitle to context.getString(R.string.notif_holiday_body)
         } else {
-            context.getString(
-                R.string.notif_calendar_upcoming_title,
-                date.personName,
-                occasionText,
-                reminder.leadDays,
-            )
+            val occasionText = when (date.occasion) {
+                OccasionType.BIRTHDAY -> context.getString(R.string.occasion_birthday)
+                OccasionType.ANNIVERSARY -> context.getString(R.string.occasion_anniversary)
+                OccasionType.SPECIAL_DATE -> context.getString(R.string.occasion_special_date)
+                OccasionType.HOLIDAY -> context.getString(R.string.occasion_holiday)
+            }
+            val personTitle = if (reminder.leadDays == 0) {
+                context.getString(R.string.notif_calendar_today_title, date.personName, occasionText)
+            } else {
+                context.getString(
+                    R.string.notif_calendar_upcoming_title,
+                    date.personName,
+                    occasionText,
+                    reminder.leadDays,
+                )
+            }
+            personTitle to context.getString(R.string.notif_calendar_body)
         }
-        val body = context.getString(R.string.notif_calendar_body)
 
         val requestCode = CALENDAR_REMINDER_REQ_OFFSET + (reminder.marker.hashCode() and 0x7FFF)
         val openIntent = Intent(context, MainActivity::class.java).apply {

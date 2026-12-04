@@ -126,14 +126,22 @@ class FakeHiddenDatesRepository : HiddenDatesRepository {
 
 class FakeCalendarPreferences(
     remindersEnabled: Boolean = true,
+    holidayRemindersEnabled: Boolean = true,
 ) : CalendarPreferences {
     private val enabledFlow = MutableStateFlow(remindersEnabled)
+    private val holidayEnabledFlow = MutableStateFlow(holidayRemindersEnabled)
     private val markers = linkedSetOf<String>()
 
     override fun observeRemindersEnabled(): Flow<Boolean> = enabledFlow
     override suspend fun isRemindersEnabled(): Boolean = enabledFlow.value
     override suspend fun setRemindersEnabled(enabled: Boolean) {
         enabledFlow.value = enabled
+    }
+
+    override fun observeHolidayRemindersEnabled(): Flow<Boolean> = holidayEnabledFlow
+    override suspend fun isHolidayRemindersEnabled(): Boolean = holidayEnabledFlow.value
+    override suspend fun setHolidayRemindersEnabled(enabled: Boolean) {
+        holidayEnabledFlow.value = enabled
     }
 
     override suspend fun getNotifiedMarkers(): Set<String> = markers.toSet()

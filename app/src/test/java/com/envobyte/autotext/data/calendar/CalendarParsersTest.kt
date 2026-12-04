@@ -43,7 +43,45 @@ class CalendarParsersTest {
     @Test
     fun `holiday and birthday calendar detectors classify system calendars`() {
         assertTrue(CalendarTitleParser.isHolidayCalendar("Holidays in Bangladesh", "en.bd#holiday@group.v.calendar.google.com"))
+        assertTrue(CalendarTitleParser.isHolidayCalendar("UK Bank Holidays", "user@example.com"))
         assertFalse(CalendarTitleParser.isHolidayCalendar("Birthdays", "addressbook#contacts@group.v.calendar.google.com"))
         assertTrue(CalendarTitleParser.isBirthdayOrAnniversaryCalendar("Birthdays", "addressbook#contacts@group.v.calendar.google.com"))
+    }
+
+    @Test
+    fun `holiday parser strips observance suffixes and filters non-greeting observances`() {
+        assertEquals(
+            ParsedCalendarEvent("Christmas Day", OccasionType.HOLIDAY),
+            CalendarTitleParser.parse("Christmas Day (regional holiday)", fromBirthdayCalendar = false, fromHolidayCalendar = true),
+        )
+        assertEquals(
+            ParsedCalendarEvent("Eid al-Fitr", OccasionType.HOLIDAY),
+            CalendarTitleParser.parse("Eid al-Fitr (tentative)", fromBirthdayCalendar = false, fromHolidayCalendar = true),
+        )
+        assertNull(CalendarTitleParser.parse("Daylight Saving Time starts", fromBirthdayCalendar = false, fromHolidayCalendar = true))
+        assertNull(CalendarTitleParser.parse("March Equinox", fromBirthdayCalendar = false, fromHolidayCalendar = true))
+        assertNull(CalendarTitleParser.parse("Tax Day", fromBirthdayCalendar = false, fromHolidayCalendar = true))
+        assertNull(CalendarTitleParser.parse("Groundhog Day", fromBirthdayCalendar = false, fromHolidayCalendar = true))
+    }
+
+    @Test
+    fun `personal calendar detects well-known holidays while prioritizing birthdays and ignoring meetings`() {
+        assertEquals(
+            ParsedCalendarEvent("Eid al-Fitr", OccasionType.HOLIDAY),
+            CalendarTitleParser.parse("Eid al-Fitr", fromBirthdayCalendar = false),
+        )
+        assertEquals(
+            ParsedCalendarEvent("Diwali", OccasionType.HOLIDAY),
+            CalendarTitleParser.parse("Diwali", fromBirthdayCalendar = false),
+        )
+        assertEquals(
+            ParsedCalendarEvent("Pohela Boishakh", OccasionType.HOLIDAY),
+            CalendarTitleParser.parse("Pohela Boishakh", fromBirthdayCalendar = false),
+        )
+        assertEquals(
+            ParsedCalendarEvent("Thanksgiving", OccasionType.HOLIDAY),
+            CalendarTitleParser.parse("Thanksgiving", fromBirthdayCalendar = false),
+        )
+        assertNull(CalendarTitleParser.parse("Team Sync", fromBirthdayCalendar = false))
     }
 }

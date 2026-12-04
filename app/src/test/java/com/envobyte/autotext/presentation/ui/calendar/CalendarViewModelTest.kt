@@ -192,4 +192,63 @@ class CalendarViewModelTest {
             assertEquals("Friends", updated.groupSuggestion?.targetPreset?.name)
         }
     }
+
+    @Test
+    fun `holiday filters, upcoming banner, exact-date markers, and empty-recipient prefill work end-to-end`() = runTest {
+        val christmas = ImportantDate(
+            eventKey = "HOLIDAY:christmas day",
+            title = "Christmas Day",
+            personName = "Christmas Day",
+            occasion = OccasionType.HOLIDAY,
+            month = 12,
+            dayOfMonth = 25,
+            source = DateSource.CALENDAR,
+            exactDate = LocalDate.of(2026, 12, 25),
+        )
+        val nextYearEid = ImportantDate(
+            eventKey = "HOLIDAY:eid al fitr",
+            title = "Eid al-Fitr",
+            personName = "Eid al-Fitr",
+            occasion = OccasionType.HOLIDAY,
+            month = 3,
+            dayOfMonth = 10,
+            source = DateSource.CALENDAR,
+            exactDate = LocalDate.of(2027, 3, 10),
+        )
+        datesRepo.dates = listOf(alex, christmas, nextYearEid)
+
+        val vm = createViewModel()
+        turbineScope {
+            val states = vm.uiState.testIn(backgroundScope)
+            val events = vm.events.testIn(backgroundScope)
+
+            val allState = states.awaitItem()
+            assertEquals(3, allState.visibleEvents.size)
+            assertEquals(listOf("Christmas Day"), allState.upcomingHolidays.map { it.date.title })
+            assertEquals(2, allState.totalHolidayCount)
+            assertTrue(allState.dayMarkers[25]?.hasHoliday == true)
+            assertTrue(allState.dayMarkers[6]?.hasUnscheduled == true)
+
+            vm.selectFilter(CalendarFilter.HOLIDAYS)
+            val holidaysOnly = states.expectMostRecentItem()
+            assertEquals(listOf("Christmas Day", "Eid al-Fitr"), holidaysOnly.visibleEvents.map { it.date.title })
+            assertTrue(holidaysOnly.upcomingHolidays.isEmpty())
+
+            vm.selectFilter(CalendarFilter.PERSONAL)
+            val personalOnly = states.expectMostRecentItem()
+            assertEquals(listOf("Alex"), personalOnly.visibleEvents.map { it.date.personName })
+            assertNull(personalOnly.dayMarkers[25])
+
+            vm.selectFilter(CalendarFilter.HOLIDAYS)
+            val holidayItem = states.expectMostRecentItem().visibleEvents.first { it.date.title == "Christmas Day" }
+            vm.onScheduleClick(holidayItem)
+            val openEvent = events.awaitItem() as CalendarEvent.OpenCompose
+            assertEquals(OccasionType.HOLIDAY, openEvent.prefill.occasion)
+            assertNull(openEvent.prefill.recipientAddress)
+            assertEquals("2026-12-25", openEvent.prefill.dateIso)
+
+            states.cancelAndIgnoreRemainingEvents()
+            events.cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
