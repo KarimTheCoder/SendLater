@@ -173,6 +173,7 @@ fun AutoTextNavHost(
                 onSettingsClick = { navController.navigate(Routes.SETTINGS) },
                 onFixSetupClick = { navController.navigate(Routes.ONBOARDING) },
                 onOpenComposePrefill = { prefill -> navController.navigate(Routes.composeFromEvent(prefill)) },
+                onOpenComposeFromSelection = { navController.navigate(Routes.composeFromPicker()) },
                 onGroupClick = { groupId -> navController.navigate(Routes.groupDetail(groupId)) },
             )
         }

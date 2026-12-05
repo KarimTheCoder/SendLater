@@ -14,6 +14,7 @@ import com.envobyte.autotext.domain.model.PeopleGroup
 import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.PersonValidationError
 import com.envobyte.autotext.domain.model.PersonWithGroups
+import com.envobyte.autotext.domain.model.Platform
 import com.envobyte.autotext.domain.model.Relationship
 import com.envobyte.autotext.domain.model.RelationshipOverride
 import com.envobyte.autotext.domain.repository.ImportantDatesRepository
@@ -26,11 +27,16 @@ import com.envobyte.autotext.domain.usecase.DismissGroupSuggestion
 import com.envobyte.autotext.domain.usecase.GroupDraft
 import com.envobyte.autotext.domain.usecase.ObserveGroupsWithMembers
 import com.envobyte.autotext.domain.usecase.ObservePeopleWithGroups
+import com.envobyte.autotext.domain.usecase.ObserveRecentRecipients
 import com.envobyte.autotext.domain.usecase.PersonDraft
+import com.envobyte.autotext.domain.usecase.RecentRecipient
+import com.envobyte.autotext.domain.usecase.ResolveComposeRecipients
 import com.envobyte.autotext.domain.usecase.SaveGroupResult
 import com.envobyte.autotext.domain.usecase.SavePeopleGroup
 import com.envobyte.autotext.domain.usecase.SavePerson
 import com.envobyte.autotext.domain.usecase.SavePersonResult
+import com.envobyte.autotext.presentation.ui.recipients.RecipientSelection
+import com.envobyte.autotext.presentation.ui.recipients.RecipientSelectionHandoff
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,11 +46,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-
-enum class GroupsSection {
-    GROUPS,
-    ALL_PEOPLE,
-}
 
 data class GroupEditorState(
     val editingId: Long? = null,
@@ -75,7 +76,6 @@ private data class SuggestionInputs(
 )
 
 private data class GroupsControls(
-    val section: GroupsSection = GroupsSection.GROUPS,
     val query: String = "",
     val groupEditor: GroupEditorState? = null,
     val personEditor: PersonEditorState? = null,
@@ -85,8 +85,9 @@ private data class GroupsControls(
 
 data class GroupsUiState(
     val isLoading: Boolean = true,
-    val section: GroupsSection = GroupsSection.GROUPS,
     val query: String = "",
+    val recents: List<RecentRecipient> = emptyList(),
+    val allRecentsCount: Int = 0,
     val groups: List<GroupWithMembers> = emptyList(),
     val allGroupsCount: Int = 0,
     val people: List<PersonWithGroups> = emptyList(),
@@ -102,6 +103,7 @@ data class GroupsUiState(
 class GroupsViewModel @Inject constructor(
     observeGroupsWithMembers: ObserveGroupsWithMembers,
     observePeopleWithGroups: ObservePeopleWithGroups,
+    observeRecentRecipients: ObserveRecentRecipients,
     private val importantDatesRepository: ImportantDatesRepository,
     relationshipRepository: RelationshipRepository,
     private val capabilities: SystemCapabilities,
@@ -112,6 +114,8 @@ class GroupsViewModel @Inject constructor(
     private val deletePeopleGroup: DeletePeopleGroup,
     private val savePerson: SavePerson,
     private val deletePerson: DeletePerson,
+    private val resolveComposeRecipients: ResolveComposeRecipients,
+    private val handoff: RecipientSelectionHandoff = RecipientSelectionHandoff(),
 ) : ViewModel() {
 
     private val deviceDates = MutableStateFlow<List<ImportantDate>>(emptyList())
@@ -127,10 +131,19 @@ class GroupsViewModel @Inject constructor(
     val uiState: StateFlow<GroupsUiState> = combine(
         observeGroupsWithMembers(),
         observePeopleWithGroups(),
+        observeRecentRecipients(),
         suggestionInputs,
         controls,
-    ) { groups, people, inputs, ctrl ->
+    ) { groups, people, recents, inputs, ctrl ->
         val q = ctrl.query.trim().lowercase()
+        val filteredRecents = if (q.isEmpty()) {
+            recents
+        } else {
+            recents.filter { r ->
+                r.recipient.label.lowercase().contains(q) ||
+                    r.recipient.address.lowercase().contains(q)
+            }
+        }
         val filteredGroups = if (q.isEmpty()) {
             groups
         } else {
@@ -160,8 +173,9 @@ class GroupsViewModel @Inject constructor(
         )
         GroupsUiState(
             isLoading = false,
-            section = ctrl.section,
             query = ctrl.query,
+            recents = filteredRecents,
+            allRecentsCount = recents.size,
             groups = filteredGroups,
             allGroupsCount = groups.size,
             people = filteredPeople,
@@ -180,6 +194,34 @@ class GroupsViewModel @Inject constructor(
 
     init {
         refreshSuggestions()
+    }
+
+    fun recentKey(recent: RecentRecipient): String =
+        resolveComposeRecipients.recipientDedupKey(recent.recipient)
+
+    fun stageComposeForRecent(recent: RecentRecipient) {
+        val targetKey = recentKey(recent)
+        val matched = uiState.value.people.firstOrNull { entry ->
+            Platform.entries.any { platform ->
+                entry.person.recipientFor(platform)?.let { target ->
+                    resolveComposeRecipients.recipientDedupKey(target) == targetKey
+                } == true
+            }
+        }
+        val selection = if (matched != null) {
+            RecipientSelection(selectedPersonIds = listOf(matched.person.id))
+        } else {
+            RecipientSelection(directRecipients = listOf(recent.recipient))
+        }
+        handoff.putInitialForCompose(selection)
+    }
+
+    fun stageComposeForPerson(person: Person) {
+        handoff.putInitialForCompose(RecipientSelection(selectedPersonIds = listOf(person.id)))
+    }
+
+    fun stageComposeForGroup(groupId: Long) {
+        handoff.putInitialForCompose(RecipientSelection(selectedGroupIds = listOf(groupId)))
     }
 
     fun refreshSuggestions() {
@@ -203,10 +245,6 @@ class GroupsViewModel @Inject constructor(
         viewModelScope.launch {
             dismissGroupSuggestion(suggestion.suggestionKey)
         }
-    }
-
-    fun selectSection(section: GroupsSection) {
-        controls.update { it.copy(section = section) }
     }
 
     fun updateQuery(query: String) {

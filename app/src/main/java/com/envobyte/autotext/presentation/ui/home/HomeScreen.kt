@@ -96,6 +96,7 @@ fun HomeScreen(
     onSettingsClick: () -> Unit,
     onFixSetupClick: () -> Unit,
     onOpenComposePrefill: (ComposePrefill) -> Unit = {},
+    onOpenComposeFromSelection: () -> Unit = {},
     onGroupClick: (Long) -> Unit = {},
     initialTab: HomeTab = HomeTab.SCHEDULED,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -162,7 +163,10 @@ fun HomeScreen(
             )
         },
         groupsContent = {
-            GroupsTab(onGroupClick = onGroupClick)
+            GroupsTab(
+                onGroupClick = onGroupClick,
+                onOpenComposeFromSelection = onOpenComposeFromSelection,
+            )
         },
     )
 }
@@ -217,7 +221,7 @@ fun HomeScreenContent(
                     selected = state.selectedTab == HomeTab.GROUPS,
                     onClick = { onSelectTab(HomeTab.GROUPS) },
                     icon = { Icon(Icons.Filled.Groups, contentDescription = null) },
-                    label = { Text(stringResource(R.string.home_tab_groups)) },
+                    label = { Text(stringResource(R.string.home_tab_people)) },
                 )
                 NavigationBarItem(
                     selected = state.selectedTab == HomeTab.HISTORY,
@@ -228,13 +232,11 @@ fun HomeScreenContent(
             }
         },
         floatingActionButton = {
-            if (state.selectedTab != HomeTab.GROUPS) {
-                FloatingActionButton(onClick = onNewMessage) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = stringResource(R.string.home_new_message_cd),
-                    )
-                }
+            FloatingActionButton(onClick = onNewMessage) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.home_new_message_cd),
+                )
             }
         },
     ) { padding ->

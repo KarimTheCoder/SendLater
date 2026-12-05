@@ -278,8 +278,13 @@
 
     <!-- People Groups & Directory -->
     <string name="home_tab_groups">Groups</string>
+    <string name="home_tab_people">People</string>
     <string name="groups_section_groups">Groups</string>
     <string name="groups_section_people">All People</string>
+    <string name="groups_section_people_short">People</string>
+    <string name="groups_action_new">New</string>
+    <string name="groups_action_add_person">Add</string>
+    <string name="group_action_message">Message group</string>
     <string name="groups_search_hint">Search groups or people…</string>
     <string name="groups_new_group_cd">Create group</string>
     <string name="groups_add_person_cd">Add person</string>

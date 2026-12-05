@@ -14,11 +14,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,14 +41,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,7 +78,11 @@ import com.envobyte.autotext.domain.model.PeopleGroup
 import com.envobyte.autotext.domain.model.Person
 import com.envobyte.autotext.domain.model.PersonValidationError
 import com.envobyte.autotext.domain.model.PersonWithGroups
+import com.envobyte.autotext.domain.model.Platform
+import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Relationship
+import com.envobyte.autotext.domain.usecase.RecentRecipient
+import com.envobyte.autotext.presentation.ui.components.platformName
 import com.envobyte.autotext.presentation.ui.components.relationshipLabel
 import com.envobyte.autotext.presentation.ui.theme.AutoTextTheme
 import com.envobyte.autotext.presentation.ui.theme.Dimens
@@ -90,6 +91,7 @@ import java.time.Instant
 @Composable
 fun GroupsTab(
     onGroupClick: (Long) -> Unit,
+    onOpenComposeFromSelection: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: GroupsViewModel = hiltViewModel(),
 ) {
@@ -196,13 +198,25 @@ fun GroupsTab(
 
     GroupsTabContent(
         state = state,
-        onSelectSection = viewModel::selectSection,
+        recentKey = viewModel::recentKey,
         onQueryChange = viewModel::updateQuery,
+        onRecentClick = { recent ->
+            viewModel.stageComposeForRecent(recent)
+            onOpenComposeFromSelection()
+        },
         onGroupClick = onGroupClick,
+        onMessageGroupClick = { group ->
+            viewModel.stageComposeForGroup(group.id)
+            onOpenComposeFromSelection()
+        },
         onNewGroupClick = { viewModel.openNewGroup() },
         onPresetClick = { preset -> viewModel.openNewGroup(preset) },
         onEditGroupClick = viewModel::openEditGroup,
         onDeleteGroupClick = viewModel::requestDeleteGroup,
+        onPersonClick = { person ->
+            viewModel.stageComposeForPerson(person)
+            onOpenComposeFromSelection()
+        },
         onNewPersonClick = viewModel::openNewPerson,
         onEditPersonClick = viewModel::openEditPerson,
         onDeletePersonClick = viewModel::requestDeletePerson,
@@ -212,17 +226,19 @@ fun GroupsTab(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GroupsTabContent(
     state: GroupsUiState,
-    onSelectSection: (GroupsSection) -> Unit,
+    recentKey: (RecentRecipient) -> String,
     onQueryChange: (String) -> Unit,
+    onRecentClick: (RecentRecipient) -> Unit,
     onGroupClick: (Long) -> Unit,
+    onMessageGroupClick: (PeopleGroup) -> Unit,
     onNewGroupClick: () -> Unit,
     onPresetClick: (GroupPreset) -> Unit,
     onEditGroupClick: (PeopleGroup) -> Unit,
     onDeleteGroupClick: (PeopleGroup) -> Unit,
+    onPersonClick: (Person) -> Unit,
     onNewPersonClick: () -> Unit,
     onEditPersonClick: (Person) -> Unit,
     onDeletePersonClick: (Person) -> Unit,
@@ -237,136 +253,261 @@ fun GroupsTabContent(
         return
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                modifier = Modifier
-                    .widthIn(max = Dimens.MaxContentWidth)
-                    .fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = Dimens.SpaceLg,
-                    top = Dimens.SpaceMd,
-                    end = Dimens.SpaceLg,
-                    bottom = 88.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
-            ) {
-                item("section_switcher") {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = state.section == GroupsSection.GROUPS,
-                            onClick = { onSelectSection(GroupsSection.GROUPS) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        ) {
-                            Text("${stringResource(R.string.groups_section_groups)} (${state.allGroupsCount})")
-                        }
-                        SegmentedButton(
-                            selected = state.section == GroupsSection.ALL_PEOPLE,
-                            onClick = { onSelectSection(GroupsSection.ALL_PEOPLE) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        ) {
-                            Text("${stringResource(R.string.groups_section_people)} (${state.allPeopleCount})")
+    val showSearch = state.allRecentsCount > 0 || state.allGroupsCount > 0 || state.allPeopleCount > 0
+    val isQueryBlank = state.query.isBlank()
+    val showGroupsSection = isQueryBlank || state.groups.isNotEmpty()
+    val showPeopleSection = isQueryBlank || state.people.isNotEmpty()
+    val showSearchEmpty = !isQueryBlank &&
+        state.recents.isEmpty() &&
+        state.groups.isEmpty() &&
+        state.people.isEmpty()
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = Dimens.MaxContentWidth)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = Dimens.SpaceMd,
+                bottom = 88.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
+        ) {
+            if (showSearch) {
+                item("search_bar") {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = onQueryChange,
+                        placeholder = { Text(stringResource(R.string.groups_search_hint)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (state.query.isNotEmpty()) {
+                                IconButton(onClick = { onQueryChange("") }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.select_recipients_clear_search_cd),
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Dimens.SpaceLg),
+                    )
+                }
+            }
+
+            if (state.recents.isNotEmpty()) {
+                item("recent_header") {
+                    Text(
+                        text = stringResource(R.string.select_recipients_section_recent),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
+                    )
+                }
+                item("recent_row") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = Dimens.SpaceLg),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+                    ) {
+                        items(
+                            items = state.recents,
+                            key = { "recent_${recentKey(it)}" },
+                        ) { recent ->
+                            RecentRecipientCard(
+                                recent = recent,
+                                onClick = { onRecentClick(recent) },
+                            )
                         }
                     }
                 }
+            }
 
-                if ((state.section == GroupsSection.GROUPS && state.allGroupsCount > 0) ||
-                    (state.section == GroupsSection.ALL_PEOPLE && state.allPeopleCount > 0)
-                ) {
-                    item("search_bar") {
-                        OutlinedTextField(
-                            value = state.query,
-                            onValueChange = onQueryChange,
-                            placeholder = { Text(stringResource(R.string.groups_search_hint)) },
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+            if (showGroupsSection) {
+                item("groups_header") {
+                    SectionActionHeader(
+                        title = "${stringResource(R.string.groups_section_groups)} (${state.allGroupsCount})",
+                        actionLabel = stringResource(R.string.groups_action_new),
+                        actionIcon = Icons.Filled.Add,
+                        onActionClick = onNewGroupClick,
+                    )
                 }
-
-                when (state.section) {
-                    GroupsSection.GROUPS -> {
-                        if (state.suggestions.isNotEmpty() && state.query.isBlank()) {
-                            item("group_suggestions") {
-                                SuggestedGroupsReviewCard(
-                                    suggestions = state.suggestions,
-                                    onAccept = onAcceptSuggestion,
-                                    onDismiss = onDismissSuggestion,
-                                )
-                            }
+                if (state.allGroupsCount == 0 && isQueryBlank) {
+                    item("groups_empty") {
+                        Box(modifier = Modifier.padding(horizontal = Dimens.SpaceLg)) {
+                            GroupsEmptyWithPresets(onPresetClick = onPresetClick)
                         }
-                        if (state.allGroupsCount == 0) {
-                            item("groups_empty") {
-                                GroupsEmptyWithPresets(onPresetClick = onPresetClick)
-                            }
-                        } else if (state.groups.isEmpty()) {
-                            item("groups_search_empty") {
-                                SearchEmptyNotice()
-                            }
-                        } else {
-                            items(state.groups, key = { "group_${it.group.id}" }) { item ->
-                                GroupCard(
+                    }
+                } else if (state.groups.isNotEmpty()) {
+                    item("groups_row") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = Dimens.SpaceLg),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
+                        ) {
+                            items(
+                                items = state.groups,
+                                key = { "group_${it.group.id}" },
+                            ) { item ->
+                                HorizontalGroupCard(
                                     item = item,
                                     onClick = { onGroupClick(item.group.id) },
+                                    onMessageGroup = { onMessageGroupClick(item.group) },
                                     onEdit = { onEditGroupClick(item.group) },
                                     onDelete = { onDeleteGroupClick(item.group) },
                                 )
                             }
                         }
                     }
-                    GroupsSection.ALL_PEOPLE -> {
-                        if (state.allPeopleCount == 0) {
-                            item("people_empty") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = Dimens.SpaceXl),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.people_empty_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.people_empty_body),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-                            }
-                        } else if (state.people.isEmpty()) {
-                            item("people_search_empty") {
-                                SearchEmptyNotice()
-                            }
-                        } else {
-                            items(state.people, key = { "person_${it.person.id}" }) { entry ->
-                                PersonDirectoryCard(
-                                    entry = entry,
-                                    onEdit = { onEditPersonClick(entry.person) },
-                                    onDelete = { onDeletePersonClick(entry.person) },
-                                )
-                            }
-                        }
+                }
+            }
+
+            if (state.suggestions.isNotEmpty() && isQueryBlank) {
+                item("group_suggestions") {
+                    Box(modifier = Modifier.padding(horizontal = Dimens.SpaceLg)) {
+                        SuggestedGroupsReviewCard(
+                            suggestions = state.suggestions,
+                            onAccept = onAcceptSuggestion,
+                            onDismiss = onDismissSuggestion,
+                        )
                     }
                 }
             }
-        }
 
-        FloatingActionButton(
-            onClick = if (state.section == GroupsSection.GROUPS) onNewGroupClick else onNewPersonClick,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(Dimens.SpaceLg),
-        ) {
+            if (showPeopleSection) {
+                item("people_header") {
+                    SectionActionHeader(
+                        title = "${stringResource(R.string.groups_section_people_short)} (${state.allPeopleCount})",
+                        actionLabel = stringResource(R.string.groups_action_add_person),
+                        actionIcon = Icons.Filled.PersonAdd,
+                        onActionClick = onNewPersonClick,
+                    )
+                }
+                if (state.allPeopleCount == 0 && isQueryBlank) {
+                    item("people_empty") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.SpaceLg, vertical = Dimens.SpaceLg),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.people_empty_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = stringResource(R.string.people_empty_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = state.people,
+                        key = { "person_${it.person.id}" },
+                    ) { entry ->
+                        PersonDirectoryCard(
+                            entry = entry,
+                            onClick = { onPersonClick(entry.person) },
+                            onEdit = { onEditPersonClick(entry.person) },
+                            onDelete = { onDeletePersonClick(entry.person) },
+                            modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
+                        )
+                    }
+                }
+            }
+
+            if (showSearchEmpty) {
+                item("search_empty") {
+                    SearchEmptyNotice()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionActionHeader(
+    title: String,
+    actionLabel: String,
+    actionIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    onActionClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Dimens.SpaceLg, end = Dimens.SpaceSm),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        TextButton(onClick = onActionClick) {
             Icon(
-                imageVector = if (state.section == GroupsSection.GROUPS) Icons.Filled.Add else Icons.Filled.PersonAdd,
-                contentDescription = stringResource(
-                    if (state.section == GroupsSection.GROUPS) R.string.groups_new_group_cd else R.string.groups_add_person_cd,
-                ),
+                imageVector = actionIcon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(Dimens.SpaceXs))
+            Text(actionLabel)
+        }
+    }
+}
+
+@Composable
+private fun RecentRecipientCard(
+    recent: RecentRecipient,
+    onClick: () -> Unit,
+) {
+    val label = recent.recipient.label
+    val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    Card(
+        onClick = onClick,
+        modifier = Modifier.width(120.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimens.SpaceMd),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = platformName(recent.lastPlatform),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -380,7 +521,7 @@ private fun GroupsEmptyWithPresets(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = Dimens.SpaceLg),
+            .padding(vertical = Dimens.SpaceSm),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
     ) {
@@ -430,15 +571,16 @@ private fun SearchEmptyNotice() {
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = Dimens.SpaceXl),
+            .padding(vertical = Dimens.SpaceXl, horizontal = Dimens.SpaceLg),
     )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GroupCard(
+private fun HorizontalGroupCard(
     item: GroupWithMembers,
     onClick: () -> Unit,
+    onMessageGroup: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -447,6 +589,7 @@ private fun GroupCard(
 
     Card(
         onClick = onClick,
+        modifier = Modifier.width(204.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(
@@ -456,11 +599,11 @@ private fun GroupCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .background(badgeColors.container),
                     contentAlignment = Alignment.Center,
@@ -471,25 +614,11 @@ private fun GroupCard(
                         tint = badgeColors.content,
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.group.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = pluralStringResource(
-                            R.plurals.groups_member_count,
-                            item.memberCount,
-                            item.memberCount,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(32.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
                             contentDescription = stringResource(R.string.calendar_more_cd),
@@ -499,6 +628,14 @@ private fun GroupCard(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.group_action_message)) },
+                            enabled = item.memberCount > 0,
+                            onClick = {
+                                menuExpanded = false
+                                onMessageGroup()
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.group_action_edit)) },
                             onClick = {
@@ -517,12 +654,22 @@ private fun GroupCard(
                 }
             }
 
-            if (!item.group.note.isNullOrBlank()) {
+            Column {
                 Text(
-                    text = item.group.note,
+                    text = item.group.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.groups_member_count,
+                        item.memberCount,
+                        item.memberCount,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -551,12 +698,16 @@ private fun GroupCard(
 @Composable
 private fun PersonDirectoryCard(
     entry: PersonWithGroups,
+    onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
     Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(
@@ -975,25 +1126,37 @@ private fun GroupsTabPreview() {
     val family = PeopleGroup(1L, "Family", "Immediate family & parents", GroupIcon.FAMILY, GroupColor.CORAL, now)
     val classmates = PeopleGroup(2L, "Classmates", null, GroupIcon.CLASSMATES, GroupColor.BLUE, now)
     val alex = Person(1L, "Alex Smith", "+15551234567", "@alex", null, now)
+    val mom = Person(2L, "Mom", "+15559876543", null, null, now, Relationship.PARENT)
     AutoTextTheme(dynamicColor = false) {
         GroupsTabContent(
             state = GroupsUiState(
                 isLoading = false,
+                recents = listOf(
+                    RecentRecipient(Recipient("+15551234567", "Alex Smith"), Platform.WHATSAPP, now),
+                    RecentRecipient(Recipient("@alex", "Alex"), Platform.TELEGRAM, now),
+                ),
+                allRecentsCount = 2,
                 groups = listOf(
-                    GroupWithMembers(family, listOf(alex)),
+                    GroupWithMembers(family, listOf(alex, mom)),
                     GroupWithMembers(classmates, emptyList()),
                 ),
                 allGroupsCount = 2,
-                people = listOf(PersonWithGroups(alex, listOf(family))),
-                allPeopleCount = 1,
+                people = listOf(
+                    PersonWithGroups(alex, listOf(family)),
+                    PersonWithGroups(mom, listOf(family)),
+                ),
+                allPeopleCount = 2,
             ),
-            onSelectSection = {},
+            recentKey = { it.recipient.address },
             onQueryChange = {},
+            onRecentClick = {},
             onGroupClick = {},
+            onMessageGroupClick = {},
             onNewGroupClick = {},
             onPresetClick = {},
             onEditGroupClick = {},
             onDeleteGroupClick = {},
+            onPersonClick = {},
             onNewPersonClick = {},
             onEditPersonClick = {},
             onDeletePersonClick = {},
