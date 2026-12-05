@@ -25,8 +25,6 @@ sealed interface DispatchOutcome {
 
 interface AccessibilityDispatcher {
     suspend fun dispatch(request: DispatchRequest): DispatchOutcome
-    fun wakeScreen(): Boolean
-    fun launchAlarmScreen(messageId: Long): Boolean
 }
 
 /**
@@ -54,11 +52,6 @@ class SendBridge @Inject constructor() {
         if (_connected.value) return true
         return withTimeoutOrNull(timeoutMs) { connected.first { it } } == true
     }
-
-    fun wakeScreen(): Boolean = activeService.get()?.wakeScreen() == true
-
-    fun launchAlarmScreen(messageId: Long): Boolean =
-        activeService.get()?.launchAlarmScreen(messageId) == true
 
     suspend fun dispatch(request: DispatchRequest): DispatchOutcome {
         val dispatcher = activeService.get()

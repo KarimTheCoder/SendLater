@@ -115,17 +115,9 @@ class SendQueue @Inject constructor(
             return
         }
 
-        if (!powerManager.isInteractive) {
-            bridge.wakeScreen()
-            var waited = 0L
-            while (!powerManager.isInteractive && waited < WAKE_POLL_TIMEOUT_MS) {
-                delay(WAKE_POLL_INTERVAL_MS)
-                waited += WAKE_POLL_INTERVAL_MS
-            }
-            if (!powerManager.isInteractive || keyguard.isKeyguardLocked) {
-                fallbackScreenLocked(message)
-                return
-            }
+        if (!powerManager.isInteractive || keyguard.isKeyguardLocked) {
+            fallbackScreenLocked(message)
+            return
         }
 
         var sentCount = 0
@@ -169,8 +161,6 @@ class SendQueue @Inject constructor(
         const val MIN_WAKELOCK_MS = 30_000L
         const val MAX_WAKELOCK_MS = 120_000L
         const val PER_RECIPIENT_WAKELOCK_MS = 20_000L
-        const val WAKE_POLL_INTERVAL_MS = 150L
-        const val WAKE_POLL_TIMEOUT_MS = 1_500L
         const val UNLOCK_POLL_MS = 100L
         const val UNLOCK_GRACE_MS = 800L
         const val BETWEEN_RECIPIENTS_DELAY_MS = 1_200L

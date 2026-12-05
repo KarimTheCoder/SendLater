@@ -14,8 +14,8 @@ import javax.inject.Inject
 
 /**
  * Fires when a scheduled alarm triggers: rings the alarm and presents [ScheduledAlarmActivity]
- * (both over the lock screen via Full-Screen Intent and while unlocked via Accessibility/direct
- * launch) so the user can choose Send, Snooze (5 min), or Reject.
+ * (over the lock screen via Full-Screen Intent, and via direct start when unlocked) so the user
+ * can choose Send, Snooze (5 min), or Reject.
  */
 @AndroidEntryPoint
 class AlarmReceiver : BroadcastReceiver() {
@@ -23,7 +23,6 @@ class AlarmReceiver : BroadcastReceiver() {
     @Inject lateinit var handleAlarmFired: HandleAlarmFired
     @Inject lateinit var alarmRinger: AlarmRinger
     @Inject lateinit var notifications: SendNotifications
-    @Inject lateinit var bridge: SendBridge
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -37,14 +36,10 @@ class AlarmReceiver : BroadcastReceiver() {
                 if (message != null) {
                     alarmRinger.start(message.id)
                     notifications.notifyScheduledAlarm(message)
-                    // When unlocked, launching via AccessibilityService brings the ring screen up
-                    // immediately on top of any open app; fall back to direct start if allowed.
-                    if (!bridge.launchAlarmScreen(message.id)) {
-                        try {
-                            context.startActivity(ScheduledAlarmActivity.intent(context, message.id))
-                        } catch (_: Exception) {
-                            // Full-screen / high-priority notification remains active for the user.
-                        }
+                    try {
+                        context.startActivity(ScheduledAlarmActivity.intent(context, message.id))
+                    } catch (_: Exception) {
+                        // Full-screen / high-priority notification remains active for the user.
                     }
                 }
             } catch (e: CancellationException) {

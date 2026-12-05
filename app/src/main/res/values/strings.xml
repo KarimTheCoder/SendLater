@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Auto-Text</string>
     <string name="a11y_service_label">Auto-Text sender</string>
-    <string name="a11y_service_description">Auto-Text uses this service only to tap the Send button in WhatsApp, WhatsApp Business, Telegram or Messenger at the time you scheduled a message. It only works inside those apps, never reads or stores your other screen content, and stays idle when no message is due.</string>
+    <string name="a11y_service_description">After you confirm Send on a due message, Auto-Text uses this service to open WhatsApp, WhatsApp Business, Telegram, or Messenger and tap Send (and fill the message field in Messenger). It temporarily inspects only those apps\' UI controls to find Send, does not store or transmit that content, and stays idle unless a confirmed send is in progress.</string>
 
     <!-- Platforms -->
     <string name="platform_whatsapp">WhatsApp</string>
@@ -88,7 +88,7 @@
 
     <!-- Prominent Accessibility Disclosure -->
     <string name="disclosure_title">Accessibility Service Disclosure</string>
-    <string name="disclosure_body">Auto-Text uses the Android AccessibilityService API solely to automate sending messages you explicitly schedule.\n\n• When you schedule a message, Auto-Text opens the target messenger app and taps the Send button (and fills your scheduled text in Messenger).\n• The service listens only to WhatsApp, WhatsApp Business, Telegram, and Messenger.\n• It stays idle when no scheduled message is due and never reads, records, or transmits your screen content or personal messages.\n• You can disable this service at any time in Android Settings or switch to \"Ask me before sending\" notifications.</string>
+    <string name="disclosure_body">Auto-Text uses the Android AccessibilityService API only to send messages you schedule and then confirm.\n\n• After you tap Send on a due message, Auto-Text opens WhatsApp, WhatsApp Business, Telegram, or Messenger and taps Send (and may fill the message field in Messenger).\n• To find those controls, the service temporarily inspects the UI tree of those four apps only (view IDs, labels, and button text). It does not store, log, or transmit that content.\n• The service is limited to those packages and stays idle unless a send you confirmed is in progress.\n• You can disable this service in Android Settings, decline this consent, or use \"Ask me before sending\" / confirm-on-alarm without enabling auto-send.</string>
     <string name="disclosure_agree">Agree &amp; Open Settings</string>
     <string name="disclosure_decline">Not now</string>
 

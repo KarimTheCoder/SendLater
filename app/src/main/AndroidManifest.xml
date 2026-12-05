@@ -41,13 +41,6 @@
         </activity>
 
         <activity
-            android:name=".presentation.automation.WakeUpActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:noHistory="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <activity
             android:name=".presentation.automation.ScheduledAlarmActivity"
             android:excludeFromRecents="true"
             android:exported="false"

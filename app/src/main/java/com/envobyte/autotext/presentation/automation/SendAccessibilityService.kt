@@ -21,9 +21,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /**
- * Deterministic rule-based sender: stays idle until [SendBridge] dispatches a scheduled job,
+ * Deterministic rule-based sender: stays idle until [SendBridge] dispatches a confirmed send job,
  * opens the target chat via its public deep link, optionally inserts text (Messenger), clicks
- * the Send button, and returns. Does not inspect or store unrelated screen content.
+ * the Send button, and returns. Inspects only the target messenger's UI tree to find controls
+ * and does not store or transmit that content.
  */
 @AndroidEntryPoint
 class SendAccessibilityService : AccessibilityService(), AccessibilityDispatcher {
@@ -70,22 +71,6 @@ class SendAccessibilityService : AccessibilityService(), AccessibilityDispatcher
 
     override fun onInterrupt() {
         // Nothing persistent to clean up; active jobs time out safely.
-    }
-
-    override fun wakeScreen(): Boolean = try {
-        startActivity(
-            Intent(this, WakeUpActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-        true
-    } catch (_: Exception) {
-        false
-    }
-
-    override fun launchAlarmScreen(messageId: Long): Boolean = try {
-        startActivity(ScheduledAlarmActivity.intent(this, messageId))
-        true
-    } catch (_: Exception) {
-        false
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -165,9 +150,6 @@ class SendAccessibilityService : AccessibilityService(), AccessibilityDispatcher
             job.stage = Stage.CLICKED_SEND
             serviceScope.launch {
                 delay(AFTER_CLICK_DELAY_MS)
-                performGlobalAction(GLOBAL_ACTION_BACK)
-                delay(BETWEEN_BACK_DELAY_MS)
-                performGlobalAction(GLOBAL_ACTION_BACK)
                 finishJob(job, DispatchOutcome.Sent)
             }
         }
@@ -190,6 +172,5 @@ class SendAccessibilityService : AccessibilityService(), AccessibilityDispatcher
         const val JOB_TIMEOUT_MS = 15_000L
         const val POLL_INTERVAL_MS = 500L
         const val AFTER_CLICK_DELAY_MS = 650L
-        const val BETWEEN_BACK_DELAY_MS = 250L
     }
 }
