@@ -8,9 +8,15 @@ import com.envobyte.autotext.domain.repository.SendLogRepository
 import com.envobyte.autotext.domain.scheduler.MessageScheduler
 import com.envobyte.autotext.domain.time.TimeProvider
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 class ObserveScheduledMessages(private val repository: MessageRepository) {
     operator fun invoke(): Flow<List<ScheduledMessage>> = repository.observeAll()
+}
+
+class ObserveUpcomingScheduledMessages(private val repository: MessageRepository) {
+    operator fun invoke(): Flow<List<ScheduledMessage>> =
+        repository.observeAll().map { list -> list.filter(ScheduledMessage::isUpcomingInQueue) }
 }
 
 class ObserveScheduledMessage(private val repository: MessageRepository) {

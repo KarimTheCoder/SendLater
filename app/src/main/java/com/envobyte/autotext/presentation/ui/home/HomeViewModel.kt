@@ -7,8 +7,8 @@ import com.envobyte.autotext.domain.model.MessageStatus
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.model.SendLog
 import com.envobyte.autotext.domain.usecase.DeleteScheduledMessage
-import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
 import com.envobyte.autotext.domain.usecase.ObserveSendHistory
+import com.envobyte.autotext.domain.usecase.ObserveUpcomingScheduledMessages
 import com.envobyte.autotext.domain.usecase.SetMessagePaused
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -45,7 +45,7 @@ data class HomeUiState(
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    observeScheduledMessages: ObserveScheduledMessages,
+    observeUpcomingScheduledMessages: ObserveUpcomingScheduledMessages,
     observeSendHistory: ObserveSendHistory,
     private val setMessagePaused: SetMessagePaused,
     private val deleteScheduledMessage: DeleteScheduledMessage,
@@ -60,7 +60,7 @@ class HomeViewModel @Inject constructor(
     val events: SharedFlow<HomeEvent> = _events.asSharedFlow()
 
     val uiState: StateFlow<HomeUiState> = combine(
-        observeScheduledMessages(),
+        observeUpcomingScheduledMessages(),
         observeSendHistory(),
         selectedTab,
         capabilityFlags,

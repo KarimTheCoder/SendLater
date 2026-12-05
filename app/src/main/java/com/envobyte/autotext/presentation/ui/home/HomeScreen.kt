@@ -274,6 +274,7 @@ fun HomeScreenContent(
                         HomeTab.HISTORY -> HistoryList(
                             history = state.history,
                             columns = columns,
+                            onMessageClick = onMessageClick,
                         )
                     }
                 }
@@ -340,6 +341,7 @@ private fun ScheduledList(
 private fun HistoryList(
     history: List<SendLog>,
     columns: Int,
+    onMessageClick: (Long) -> Unit,
 ) {
     if (history.isEmpty()) {
         EmptyState(
@@ -357,7 +359,10 @@ private fun HistoryList(
         modifier = Modifier.fillMaxSize(),
     ) {
         items(history, key = { it.id }) { log ->
-            HistoryCard(log = log)
+            HistoryCard(
+                log = log,
+                onClick = { onMessageClick(log.messageId) },
+            )
         }
     }
 }
@@ -502,9 +507,14 @@ private fun ScheduledMessageCard(
 }
 
 @Composable
-private fun HistoryCard(log: SendLog) {
+private fun HistoryCard(
+    log: SendLog,
+    onClick: () -> Unit,
+) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),

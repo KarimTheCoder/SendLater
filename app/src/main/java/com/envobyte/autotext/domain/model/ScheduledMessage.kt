@@ -46,4 +46,14 @@ data class ScheduledMessage(
 ) {
     val isRecurring: Boolean get() = recurrence !is Recurrence.None
     val anchorInstant: Instant get() = anchor.atZone(zoneId).toInstant()
+    val isUpcomingInQueue: Boolean
+        get() = when (status) {
+            MessageStatus.SCHEDULED -> nextFireAt != null
+            MessageStatus.SENDING, MessageStatus.PAUSED -> true
+            MessageStatus.SENT,
+            MessageStatus.FAILED,
+            MessageStatus.NEEDS_ACTION,
+            MessageStatus.REJECTED,
+            -> false
+        }
 }

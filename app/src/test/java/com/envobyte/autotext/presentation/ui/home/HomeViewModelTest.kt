@@ -7,8 +7,8 @@ import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Recurrence
 import com.envobyte.autotext.domain.model.ScheduledMessage
 import com.envobyte.autotext.domain.usecase.DeleteScheduledMessage
-import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
 import com.envobyte.autotext.domain.usecase.ObserveSendHistory
+import com.envobyte.autotext.domain.usecase.ObserveUpcomingScheduledMessages
 import com.envobyte.autotext.domain.usecase.SetMessagePaused
 import com.envobyte.autotext.fakes.FakeMessageRepository
 import com.envobyte.autotext.fakes.FakeScheduler
@@ -41,7 +41,7 @@ class HomeViewModelTest {
     private val capabilities = FakeSystemCapabilities(accessibilityEnabled = false)
 
     private fun createViewModel() = HomeViewModel(
-        observeScheduledMessages = ObserveScheduledMessages(repo),
+        observeUpcomingScheduledMessages = ObserveUpcomingScheduledMessages(repo),
         observeSendHistory = ObserveSendHistory(logs),
         setMessagePaused = SetMessagePaused(repo, scheduler, time),
         deleteScheduledMessage = DeleteScheduledMessage(repo, scheduler),
@@ -106,6 +106,57 @@ class HomeViewModelTest {
             val afterDelete = expectMostRecentItem()
             assertNull(afterDelete.pendingDeleteId)
             assertTrue(afterDelete.messages.isEmpty())
+        }
+    }
+
+    @Test
+    fun `scheduled tab keeps only upcoming scheduled, sending, and paused messages`() = runTest {
+        suspend fun add(
+            text: String,
+            status: MessageStatus,
+            nextFireAt: Instant? = now.plusSeconds(3600),
+            recurrence: Recurrence = Recurrence.None,
+            lastSentAt: Instant? = null,
+        ): Long = repo.upsert(
+            ScheduledMessage(
+                id = 0L,
+                platform = Platform.WHATSAPP,
+                recipients = listOf(Recipient("+8801712345678", "Alice")),
+                text = text,
+                anchor = LocalDateTime.parse("2026-12-02T21:00"),
+                zoneId = zone,
+                recurrence = recurrence,
+                nextFireAt = nextFireAt,
+                status = status,
+                askBeforeSend = false,
+                createdAt = now,
+                lastSentAt = lastSentAt,
+            ),
+        )
+
+        val upcomingId = add("Upcoming", MessageStatus.SCHEDULED)
+        val recurringId = add(
+            text = "Recurring",
+            status = MessageStatus.SCHEDULED,
+            recurrence = Recurrence.Daily,
+            lastSentAt = now.minusSeconds(86_400),
+        )
+        val sendingId = add("Sending", MessageStatus.SENDING, nextFireAt = null)
+        val pausedId = add("Paused", MessageStatus.PAUSED, nextFireAt = null)
+        add("ScheduledWithoutFireTime", MessageStatus.SCHEDULED, nextFireAt = null)
+        add("Sent", MessageStatus.SENT, nextFireAt = null)
+        add("Failed", MessageStatus.FAILED, nextFireAt = null)
+        add("Rejected", MessageStatus.REJECTED, nextFireAt = null)
+        add("NeedsAction", MessageStatus.NEEDS_ACTION, nextFireAt = null)
+
+        val vm = createViewModel()
+        vm.uiState.test {
+            val state = awaitItem()
+            assertEquals(
+                listOf(upcomingId, recurringId, sendingId, pausedId),
+                state.messages.map { it.id },
+            )
+            cancelAndIgnoreRemainingEvents()
         }
     }
 }

@@ -29,6 +29,7 @@ import com.envobyte.autotext.domain.usecase.ObserveRecentRecipients
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessage
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
 import com.envobyte.autotext.domain.usecase.ObserveSendHistory
+import com.envobyte.autotext.domain.usecase.ObserveUpcomingScheduledMessages
 import com.envobyte.autotext.domain.usecase.RecordSendResult
 import com.envobyte.autotext.domain.usecase.RejectScheduledMessage
 import com.envobyte.autotext.domain.usecase.RemovePersonFromGroup
@@ -59,6 +60,7 @@ object UseCaseModule {
         SaveScheduledMessage(repo, scheduler, time, validate)
 
     @Provides fun observeScheduledMessages(repo: MessageRepository) = ObserveScheduledMessages(repo)
+    @Provides fun observeUpcomingScheduledMessages(repo: MessageRepository) = ObserveUpcomingScheduledMessages(repo)
     @Provides fun observeScheduledMessage(repo: MessageRepository) = ObserveScheduledMessage(repo)
     @Provides fun getScheduledMessage(repo: MessageRepository) = GetScheduledMessage(repo)
     @Provides fun observeSendHistory(logs: SendLogRepository) = ObserveSendHistory(logs)
