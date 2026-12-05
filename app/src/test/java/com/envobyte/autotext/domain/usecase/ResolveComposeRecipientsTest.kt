@@ -94,4 +94,70 @@ class ResolveComposeRecipientsTest {
         assertEquals(listOf(Recipient("ALEX.FB"), Recipient("dad.fb", "Dad")), messengerResolved.recipients)
         assertEquals(1, messengerResolved.skippedIncompatibleCount)
     }
+
+    @Test
+    fun `selectedPeople resolves per platform and reports incompatible individuals and people`() {
+        val whatsapp = useCase(
+            platform = Platform.WHATSAPP,
+            individualRecipients = listOf(Recipient("@alex_dev"), Recipient("+15550001111")),
+            selectedGroups = emptyList(),
+            selectedPeople = listOf(mom, dad, alex),
+        )
+        assertEquals(
+            listOf(
+                Recipient("+15550001111"),
+                Recipient("+8801712345678", "Mom"),
+                Recipient("01799998888", "Dad"),
+            ),
+            whatsapp.recipients,
+        )
+        assertEquals(2, whatsapp.incompatibleDirectCount)
+        assertEquals(2, whatsapp.totalSkippedCount)
+        assertEquals(listOf(false, true), whatsapp.resolvedIndividuals.map { it.isCompatible })
+        assertEquals(listOf(true, true, false), whatsapp.resolvedPeople.map { it.isCompatible })
+
+        val telegram = useCase(
+            platform = Platform.TELEGRAM,
+            individualRecipients = listOf(Recipient("@alex_dev")),
+            selectedGroups = emptyList(),
+            selectedPeople = listOf(dad, alex),
+        )
+        assertEquals(
+            listOf(Recipient("@alex_dev"), Recipient("@dad_tg", "Dad")),
+            telegram.recipients,
+        )
+        assertEquals(0, telegram.incompatibleDirectCount)
+    }
+
+    @Test
+    fun `suggestPlatform picks best matching installed platform or falls back to compatible uninstalled`() {
+        assertEquals(
+            Platform.WHATSAPP,
+            useCase.suggestPlatform(
+                installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
+                individualRecipients = listOf(Recipient("+15551234567")),
+                selectedPeople = emptyList(),
+                selectedGroups = emptyList(),
+            ),
+        )
+        assertEquals(
+            Platform.TELEGRAM,
+            useCase.suggestPlatform(
+                installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
+                individualRecipients = listOf(Recipient("@alice_dev")),
+                selectedPeople = emptyList(),
+                selectedGroups = emptyList(),
+            ),
+        )
+        val messengerOnly = Person(9L, "OnlyFB", messengerHandle = "only.fb", createdAt = now)
+        assertEquals(
+            Platform.MESSENGER,
+            useCase.suggestPlatform(
+                installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
+                individualRecipients = emptyList(),
+                selectedPeople = listOf(messengerOnly),
+                selectedGroups = emptyList(),
+            ),
+        )
+    }
 }

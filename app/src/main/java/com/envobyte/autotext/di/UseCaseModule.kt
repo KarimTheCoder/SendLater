@@ -25,6 +25,7 @@ import com.envobyte.autotext.domain.usecase.ManageHiddenDates
 import com.envobyte.autotext.domain.usecase.ObserveGroupDetail
 import com.envobyte.autotext.domain.usecase.ObserveGroupsWithMembers
 import com.envobyte.autotext.domain.usecase.ObservePeopleWithGroups
+import com.envobyte.autotext.domain.usecase.ObserveRecentRecipients
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessage
 import com.envobyte.autotext.domain.usecase.ObserveScheduledMessages
 import com.envobyte.autotext.domain.usecase.ObserveSendHistory
@@ -143,5 +144,12 @@ object UseCaseModule {
     fun dismissGroupSuggestion(relationshipRepo: RelationshipRepository) =
         DismissGroupSuggestion(relationshipRepo)
 
-    @Provides fun resolveComposeRecipients() = ResolveComposeRecipients()
+    @Provides fun resolveComposeRecipients(validate: ValidateMessage) = ResolveComposeRecipients(validate)
+
+    @Provides
+    fun observeRecentRecipients(
+        messages: MessageRepository,
+        logs: SendLogRepository,
+        resolve: ResolveComposeRecipients,
+    ) = ObserveRecentRecipients(messages, logs, resolve)
 }

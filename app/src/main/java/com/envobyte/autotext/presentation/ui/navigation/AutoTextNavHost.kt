@@ -29,6 +29,9 @@ import com.envobyte.autotext.presentation.ui.groups.GroupDetailScreen
 import com.envobyte.autotext.presentation.ui.home.HomeScreen
 import com.envobyte.autotext.presentation.ui.home.HomeTab
 import com.envobyte.autotext.presentation.ui.onboarding.OnboardingScreen
+import com.envobyte.autotext.presentation.ui.recipients.RecipientSelectionCodec
+import com.envobyte.autotext.presentation.ui.recipients.RecipientSelectionMode
+import com.envobyte.autotext.presentation.ui.recipients.SelectRecipientsScreen
 import com.envobyte.autotext.presentation.ui.settings.SettingsScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,18 +49,23 @@ sealed interface LaunchDestination {
 object Routes {
     const val ONBOARDING = "onboarding"
     const val HOME = "home?tab={tab}"
+    const val SELECT_RECIPIENTS = "select_recipients?mode={mode}"
     const val COMPOSE =
-        "compose?messageId={messageId}&duplicate={duplicate}&eventKey={eventKey}&recipientAddress={recipientAddress}&recipientName={recipientName}&dateIso={dateIso}&occasion={occasion}&personName={personName}&relationship={relationship}"
+        "compose?messageId={messageId}&duplicate={duplicate}&fromPicker={fromPicker}&eventKey={eventKey}&recipientAddress={recipientAddress}&recipientName={recipientName}&dateIso={dateIso}&occasion={occasion}&personName={personName}&relationship={relationship}"
     const val DETAIL = "detail/{messageId}"
     const val GROUP_DETAIL = "groups/{groupId}"
     const val SETTINGS = "settings"
+    const val RESULT_RECIPIENT_SELECTION = "recipient_selection_result"
 
     fun home(tab: HomeTab = HomeTab.SCHEDULED): String = "home?tab=${tab.name}"
-    fun composeNew(): String = "compose?messageId=-1&duplicate=false"
-    fun composeEdit(id: Long): String = "compose?messageId=$id&duplicate=false"
-    fun composeDuplicate(id: Long): String = "compose?messageId=$id&duplicate=true"
+    fun selectRecipientsCreate(): String = "select_recipients?mode=${RecipientSelectionMode.CREATE.name}"
+    fun selectRecipientsEdit(): String = "select_recipients?mode=${RecipientSelectionMode.EDIT.name}"
+    fun composeNew(): String = "compose?messageId=-1&duplicate=false&fromPicker=false"
+    fun composeFromPicker(): String = "compose?messageId=-1&duplicate=false&fromPicker=true"
+    fun composeEdit(id: Long): String = "compose?messageId=$id&duplicate=false&fromPicker=false"
+    fun composeDuplicate(id: Long): String = "compose?messageId=$id&duplicate=true&fromPicker=false"
     fun composeFromEvent(prefill: ComposePrefill): String = buildString {
-        append("compose?messageId=-1&duplicate=false")
+        append("compose?messageId=-1&duplicate=false&fromPicker=false")
         append("&eventKey=").append(encode(prefill.eventKey))
         append("&recipientAddress=").append(encode(prefill.recipientAddress.orEmpty()))
         append("&recipientName=").append(encode(prefill.recipientName.orEmpty()))
@@ -160,12 +168,33 @@ fun AutoTextNavHost(
             val initialTab = runCatching { HomeTab.valueOf(tabName) }.getOrDefault(HomeTab.SCHEDULED)
             HomeScreen(
                 initialTab = initialTab,
-                onNewMessage = { navController.navigate(Routes.composeNew()) },
+                onNewMessage = { navController.navigate(Routes.selectRecipientsCreate()) },
                 onMessageClick = { id -> navController.navigate(Routes.detail(id)) },
                 onSettingsClick = { navController.navigate(Routes.SETTINGS) },
                 onFixSetupClick = { navController.navigate(Routes.ONBOARDING) },
                 onOpenComposePrefill = { prefill -> navController.navigate(Routes.composeFromEvent(prefill)) },
                 onGroupClick = { groupId -> navController.navigate(Routes.groupDetail(groupId)) },
+            )
+        }
+
+        composable(
+            route = Routes.SELECT_RECIPIENTS,
+            arguments = listOf(
+                navArgument("mode") {
+                    type = NavType.StringType
+                    defaultValue = RecipientSelectionMode.CREATE.name
+                },
+            ),
+        ) {
+            SelectRecipientsScreen(
+                onBack = { navController.popBackStack() },
+                onProceedToCompose = { navController.navigate(Routes.composeFromPicker()) },
+                onConfirmEdit = { selection ->
+                    navController.previousBackStackEntry
+                        ?.savedStateHandle
+                        ?.set(Routes.RESULT_RECIPIENT_SELECTION, RecipientSelectionCodec.encode(selection))
+                    navController.popBackStack()
+                },
             )
         }
 
@@ -177,6 +206,10 @@ fun AutoTextNavHost(
                     defaultValue = -1L
                 },
                 navArgument("duplicate") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+                navArgument("fromPicker") {
                     type = NavType.BoolType
                     defaultValue = false
                 },
@@ -209,10 +242,30 @@ fun AutoTextNavHost(
                     defaultValue = ""
                 },
             ),
-        ) {
+        ) { backStackEntry ->
+            val fromPicker = backStackEntry.arguments?.getBoolean("fromPicker") ?: false
+            val selectionResultJson by backStackEntry.savedStateHandle
+                .getStateFlow<String?>(Routes.RESULT_RECIPIENT_SELECTION, null)
+                .collectAsStateWithLifecycle()
+            val incomingSelection = remember(selectionResultJson) {
+                selectionResultJson?.let(RecipientSelectionCodec::decode)
+            }
             ComposeScreen(
                 onBack = { navController.popBackStack() },
-                onSaved = { navController.popBackStack() },
+                onSaved = {
+                    if (fromPicker) {
+                        if (!navController.popBackStack(Routes.HOME, inclusive = false)) {
+                            navController.popBackStack()
+                        }
+                    } else {
+                        navController.popBackStack()
+                    }
+                },
+                onEditRecipients = { navController.navigate(Routes.selectRecipientsEdit()) },
+                incomingSelection = incomingSelection,
+                onConsumeIncomingSelection = {
+                    backStackEntry.savedStateHandle.remove<String>(Routes.RESULT_RECIPIENT_SELECTION)
+                },
             )
         }
 

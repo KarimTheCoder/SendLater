@@ -2,7 +2,6 @@ package com.envobyte.autotext.presentation.ui.compose
 
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
-import com.envobyte.autotext.domain.model.DeviceContactCandidate
 import com.envobyte.autotext.domain.model.GroupColor
 import com.envobyte.autotext.domain.model.GroupIcon
 import com.envobyte.autotext.domain.model.PeopleGroup
@@ -19,13 +18,14 @@ import com.envobyte.autotext.domain.usecase.ObservePeopleWithGroups
 import com.envobyte.autotext.domain.usecase.ResolveComposeRecipients
 import com.envobyte.autotext.domain.usecase.SaveScheduledMessage
 import com.envobyte.autotext.domain.usecase.ValidateMessage
-import com.envobyte.autotext.fakes.FakeDeviceContactsRepository
 import com.envobyte.autotext.fakes.FakeMessageRepository
 import com.envobyte.autotext.fakes.FakePeopleGroupRepository
 import com.envobyte.autotext.fakes.FakeScheduler
 import com.envobyte.autotext.fakes.FakeSystemCapabilities
 import com.envobyte.autotext.fakes.FakeTime
 import com.envobyte.autotext.fakes.MainDispatcherRule
+import com.envobyte.autotext.presentation.ui.recipients.RecipientSelection
+import com.envobyte.autotext.presentation.ui.recipients.RecipientSelectionHandoff
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +33,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -45,28 +46,30 @@ class ComposeViewModelTest {
     private val now = LocalDateTime.parse("2026-12-02T20:00").atZone(zone).toInstant()
     private val repo = FakeMessageRepository()
     private val groupRepo = FakePeopleGroupRepository()
-    private val deviceContactsRepo = FakeDeviceContactsRepository()
     private val scheduler = FakeScheduler()
     private val time = FakeTime(now, zone)
     private val validate = ValidateMessage()
-    private val resolveRecipients = ResolveComposeRecipients()
+    private val resolveRecipients = ResolveComposeRecipients(validate)
     private val saveUseCase = SaveScheduledMessage(repo, scheduler, time, validate)
+    private val handoff = RecipientSelectionHandoff()
     private val capabilities = FakeSystemCapabilities(
         installed = setOf(Platform.TELEGRAM),
         contactsPermission = true,
     )
 
-    private fun createViewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()) = ComposeViewModel(
+    private fun createViewModel(
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
+        caps: FakeSystemCapabilities = capabilities,
+    ) = ComposeViewModel(
         savedStateHandle = savedStateHandle,
         getScheduledMessage = GetScheduledMessage(repo),
         saveScheduledMessage = saveUseCase,
-        validateMessage = validate,
         observeGroupsWithMembers = ObserveGroupsWithMembers(groupRepo),
         observePeopleWithGroups = ObservePeopleWithGroups(groupRepo),
-        deviceContactsRepository = deviceContactsRepo,
         resolveComposeRecipients = resolveRecipients,
-        capabilities = capabilities,
+        capabilities = caps,
         time = time,
+        handoff = handoff,
     )
 
     @Test
@@ -83,8 +86,7 @@ class ComposeViewModelTest {
     fun `valid save persists message, arms alarm, and emits Saved event`() = runTest {
         val vm = createViewModel()
         vm.events.test {
-            vm.updateRecipientInput("@alice_dev")
-            vm.addTypedRecipient()
+            vm.addRecipients(listOf(Recipient("@alice_dev")))
             vm.updateText("Daily standup reminder")
             vm.save()
 
@@ -184,14 +186,7 @@ class ComposeViewModelTest {
         val sisId = groupRepo.upsertPerson(Person(displayName = "Sis", phoneNumber = "+8801755556666", messengerHandle = "sis.fb", createdAt = createdAt))
         groupRepo.addMembersToGroup(familyId, listOf(momId, dadId, sisId))
 
-        deviceContactsRepo.contacts = listOf(
-            DeviceContactCandidate(1L, "Mom Local", "01712345678"),
-            DeviceContactCandidate(2L, "Friend", "+15550001111"),
-        )
-
         val vm = createViewModel()
-        vm.openContactPicker()
-        assertFalse(vm.uiState.value.deviceContacts.isEmpty())
         vm.addRecipients(
             listOf(
                 Recipient("01712345678", "Mom Local"),
@@ -208,9 +203,11 @@ class ComposeViewModelTest {
         assertEquals(2, vm.uiState.value.selectedGroupSummaries.single().includedCount)
         assertEquals(3, vm.uiState.value.resolvedRecipients.size)
 
-        // Switching to Messenger excludes phone-only Friend & Dad; group summary now skips Dad (1 skipped).
+        // Switching to Messenger skips phone-only Dad (1) and marks +15550001111 incompatible (1).
         vm.selectPlatform(Platform.MESSENGER)
         assertEquals(1, vm.uiState.value.skippedGroupMemberCount)
+        assertEquals(1, vm.uiState.value.incompatibleDirectCount)
+        assertEquals(2, vm.uiState.value.totalSkippedCount)
         assertEquals(2, vm.uiState.value.selectedGroupSummaries.single().eligibleCount)
 
         // Back to WhatsApp and save -> expands into individual + group members deduplicated.
@@ -259,5 +256,120 @@ class ComposeViewModelTest {
         customVm.updateText("My custom note")
         customVm.applySelectedGroups(listOf(familyId))
         assertEquals("My custom note", customVm.uiState.value.text)
+    }
+
+    @Test
+    fun `fromPicker consumes handoff, smart-defaults platform, and switches saved person channels dynamically`() = runTest {
+        val createdAt = Instant.parse("2026-12-01T00:00:00Z")
+        val samId = groupRepo.upsertPerson(
+            Person(
+                displayName = "Sam",
+                phoneNumber = "+15552223333",
+                telegramHandle = "sam_tg",
+                messengerHandle = "sam.fb",
+                createdAt = createdAt,
+            ),
+        )
+        val alexId = groupRepo.upsertPerson(
+            Person(
+                displayName = "Alex",
+                messengerHandle = "alex.fb",
+                createdAt = createdAt,
+            ),
+        )
+
+        // Direct @handle defaults to Telegram even when WhatsApp is also installed.
+        val multiCaps = FakeSystemCapabilities(installed = setOf(Platform.WHATSAPP, Platform.TELEGRAM))
+        handoff.putInitialForCompose(
+            RecipientSelection(directRecipients = listOf(Recipient("@alice_dev"))),
+        )
+        val handleVm = createViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("fromPicker" to true)),
+            caps = multiCaps,
+        )
+        assertEquals(Platform.TELEGRAM, handleVm.uiState.value.platform)
+
+        // Messenger-only person defaults to Messenger even if Messenger isn't in installed set.
+        handoff.putInitialForCompose(
+            RecipientSelection(selectedPersonIds = listOf(alexId)),
+        )
+        val messengerVm = createViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("fromPicker" to true)),
+            caps = multiCaps,
+        )
+        assertEquals(Platform.MESSENGER, messengerVm.uiState.value.platform)
+
+        // Multi-channel Saved Person switches target address dynamically per platform.
+        handoff.putInitialForCompose(
+            RecipientSelection(selectedPersonIds = listOf(samId, alexId)),
+        )
+        val dynamicVm = createViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("fromPicker" to true)),
+            caps = multiCaps,
+        )
+        dynamicVm.selectPlatform(Platform.WHATSAPP)
+        assertEquals(listOf(Recipient("+15552223333", "Sam")), dynamicVm.uiState.value.resolvedRecipients)
+        assertEquals(1, dynamicVm.uiState.value.incompatibleDirectCount)
+        assertFalse(dynamicVm.uiState.value.resolvedPeople[1].isCompatible)
+
+        dynamicVm.selectPlatform(Platform.TELEGRAM)
+        assertEquals(listOf(Recipient("@sam_tg", "Sam")), dynamicVm.uiState.value.resolvedRecipients)
+
+        dynamicVm.selectPlatform(Platform.MESSENGER)
+        assertEquals(
+            listOf(Recipient("sam.fb", "Sam"), Recipient("alex.fb", "Alex")),
+            dynamicVm.uiState.value.resolvedRecipients,
+        )
+        assertEquals(0, dynamicVm.uiState.value.totalSkippedCount)
+    }
+
+    @Test
+    fun `saving with only incompatible recipients reports INVALID_RECIPIENT instead of NO_RECIPIENTS`() = runTest {
+        handoff.putInitialForCompose(
+            RecipientSelection(directRecipients = listOf(Recipient("+15551234567", "Bob"))),
+        )
+        val vm = createViewModel(SavedStateHandle(mapOf("fromPicker" to true)))
+        vm.selectPlatform(Platform.MESSENGER)
+        vm.updateText("Hey Bob!")
+        vm.save()
+
+        val errors = vm.uiState.value.validationErrors
+        assertTrue(ValidationError.INVALID_RECIPIENT in errors)
+        assertFalse(ValidationError.NO_RECIPIENTS in errors)
+    }
+
+    @Test
+    fun `stageCurrentSelectionForEdit and applyRecipientSelection preserve draft text, schedule, and platform`() = runTest {
+        val createdAt = Instant.parse("2026-12-01T00:00:00Z")
+        val momId = groupRepo.upsertPerson(Person(displayName = "Mom", phoneNumber = "+8801712345678", createdAt = createdAt))
+
+        handoff.putInitialForCompose(
+            RecipientSelection(directRecipients = listOf(Recipient("+15550001111", "Friend"))),
+        )
+        val vm = createViewModel(SavedStateHandle(mapOf("fromPicker" to true)))
+        vm.selectPlatform(Platform.TELEGRAM)
+        vm.updateText("Keep this draft")
+        vm.setDate(LocalDate.of(2026, 12, 20))
+        vm.selectRecurrence(RecurrenceOption.MONTHLY)
+        vm.setAskBeforeSend(true)
+
+        vm.stageCurrentSelectionForEdit()
+        val staged = handoff.consumeInitialForEdit()!!
+        assertEquals(listOf(Recipient("+15550001111", "Friend")), staged.directRecipients)
+
+        vm.applyRecipientSelection(
+            RecipientSelection(
+                directRecipients = listOf(Recipient("+15550001111", "Friend")),
+                selectedPersonIds = listOf(momId),
+            ),
+        )
+
+        val state = vm.uiState.value
+        assertEquals(Platform.TELEGRAM, state.platform)
+        assertEquals("Keep this draft", state.text)
+        assertEquals(LocalDate.of(2026, 12, 20), state.scheduledAt.toLocalDate())
+        assertEquals(RecurrenceOption.MONTHLY, state.recurrenceOption)
+        assertTrue(state.askBeforeSend)
+        assertEquals(2, state.resolvedRecipients.size)
     }
 }

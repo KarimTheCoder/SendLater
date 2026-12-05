@@ -22,10 +22,18 @@ class ValidateMessage {
         if (address.isEmpty()) return false
         return when {
             platform.acceptsPhoneNumbers && recipient.isPhoneNumber -> true
-            platform.acceptsUsernames -> USERNAME.matches(recipient.username)
+            platform.acceptsUsernames -> isValidUsername(address)
             else -> false
         }
     }
+
+    fun isValidUsername(raw: String): Boolean {
+        val normalized = raw.trim().removePrefix("@")
+        return USERNAME.matches(normalized)
+    }
+
+    fun isValidForAnyPlatform(recipient: Recipient): Boolean =
+        Platform.entries.any { isValidRecipient(it, recipient) }
 
     companion object {
         /** Conservative cap; WhatsApp allows ~65k chars but very long texts are unreliable to paste. */

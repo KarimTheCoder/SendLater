@@ -123,6 +123,10 @@
     <string name="compose_platform_label">Messenger app</string>
     <string name="compose_messenger_beta_hint">Messenger cannot pre-fill text via link; Auto-Text pastes your text when the chat opens.</string>
     <string name="compose_recipients_label">Recipients</string>
+    <string name="compose_add_recipients">Add recipients</string>
+    <string name="compose_edit_recipients">Edit recipients</string>
+    <string name="compose_recipient_incompatible">%1$s · Not on %2$s</string>
+    <string name="compose_person_no_channel">%1$s · No %2$s</string>
     <string name="compose_recipient_hint_phone">Phone number (e.g. +15551234567)</string>
     <string name="compose_recipient_hint_telegram">Phone or @username</string>
     <string name="compose_recipient_hint_messenger">Profile ID or username</string>
@@ -354,4 +358,28 @@
     <string name="groups_suggestion_sub">%1$s · Add to %2$s</string>
     <string name="groups_action_add">Add</string>
     <string name="person_field_relationship">Relationship (optional)</string>
+
+    <!-- Recipient Selection Screen -->
+    <string name="select_recipients_title">Select recipients</string>
+    <string name="edit_recipients_title">Edit recipients</string>
+    <string name="select_recipients_skip">Skip</string>
+    <string name="select_recipients_next">Next</string>
+    <string name="select_recipients_next_count">Next (%1$d)</string>
+    <string name="select_recipients_done_count">Done (%1$d)</string>
+    <string name="select_recipients_search_hint">Search or enter phone / @username…</string>
+    <string name="select_recipients_clear_search_cd">Clear search</string>
+    <string name="select_recipients_filter_all">All</string>
+    <string name="select_recipients_filter_groups">Groups</string>
+    <string name="select_recipients_filter_contacts">Contacts</string>
+    <string name="select_recipients_filter_saved">Saved</string>
+    <string name="select_recipients_section_recent">Recent</string>
+    <string name="select_recipients_section_groups">Groups</string>
+    <string name="select_recipients_section_saved">Saved people</string>
+    <string name="select_recipients_section_contacts">Contacts</string>
+    <string name="select_recipients_add_manual">Add \"%1$s\"</string>
+    <string name="select_recipients_add_manual_phone">Phone number</string>
+    <string name="select_recipients_add_manual_handle">Username / handle</string>
+    <string name="select_recipients_search_empty">No matching contacts or groups.</string>
+    <string name="select_recipients_saved_empty">No saved people yet. Add people in the Groups tab.</string>
+    <string name="select_recipients_allow_contacts">Allow contacts access</string>
 </resources>

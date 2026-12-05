@@ -1,13 +1,6 @@
 package com.envobyte.autotext.presentation.ui.compose
 
-import android.Manifest
-import android.content.Context
-import android.content.Intent
 import android.content.res.Configuration
-import android.net.Uri
-import android.provider.ContactsContract
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,18 +17,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -45,6 +37,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -64,11 +57,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -85,6 +76,8 @@ import com.envobyte.autotext.domain.model.Recipient
 import com.envobyte.autotext.domain.model.Relationship
 import com.envobyte.autotext.domain.model.TemplateTone
 import com.envobyte.autotext.domain.model.ValidationError
+import com.envobyte.autotext.domain.usecase.ResolvedIndividualRecipient
+import com.envobyte.autotext.domain.usecase.ResolvedSelectedPerson
 import com.envobyte.autotext.domain.usecase.SelectedGroupSummary
 import com.envobyte.autotext.domain.usecase.ValidateMessage
 import com.envobyte.autotext.presentation.ui.components.RelationshipPickerDialog
@@ -93,6 +86,7 @@ import com.envobyte.autotext.presentation.ui.components.formatTime
 import com.envobyte.autotext.presentation.ui.components.platformName
 import com.envobyte.autotext.presentation.ui.components.relationshipLabel
 import com.envobyte.autotext.presentation.ui.groups.toVector
+import com.envobyte.autotext.presentation.ui.recipients.RecipientSelection
 import com.envobyte.autotext.presentation.ui.theme.AutoTextTheme
 import com.envobyte.autotext.presentation.ui.theme.Dimens
 import java.time.DayOfWeek
@@ -105,28 +99,20 @@ import java.time.format.TextStyle
 fun ComposeScreen(
     onBack: () -> Unit,
     onSaved: (Long) -> Unit,
+    onEditRecipients: () -> Unit = {},
+    incomingSelection: RecipientSelection? = null,
+    onConsumeIncomingSelection: () -> Unit = {},
     viewModel: ComposeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showRelationshipPicker by remember { mutableStateOf(false) }
 
-    val contactPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
-        readPickedContact(context, uri)?.let { recipient ->
-            viewModel.addRecipient(recipient)
-            viewModel.dismissContactPicker()
-        }
-    }
-
-    val contactsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) {
-        viewModel.onContactsPermissionResult()
+    LaunchedEffect(incomingSelection) {
+        val selection = incomingSelection ?: return@LaunchedEffect
+        viewModel.applyRecipientSelection(selection)
+        onConsumeIncomingSelection()
     }
 
     LaunchedEffect(Unit) {
@@ -202,45 +188,6 @@ fun ComposeScreen(
         )
     }
 
-    if (state.showContactPicker) {
-        val existingKeys = remember(state.recipients) {
-            state.recipients.mapTo(hashSetOf()) { viewModel.dedupKeyForRecipient(it) }
-        }
-        ComposeContactPickerDialog(
-            platform = state.platform,
-            activeTab = state.contactPickerTab,
-            hasContactsPermission = state.hasContactsPermission,
-            isLoadingContacts = state.isLoadingContacts,
-            deviceContacts = state.deviceContacts,
-            savedPeople = state.savedPeople,
-            existingDedupKeys = existingKeys,
-            dedupKeyForRecipient = viewModel::dedupKeyForRecipient,
-            onSelectTab = viewModel::selectContactPickerTab,
-            onRequestContactsPermission = {
-                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
-            },
-            onPickSingleSystemContact = {
-                val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
-                contactPicker.launch(intent)
-            },
-            onAddRecipients = { selected ->
-                viewModel.addRecipients(selected)
-                viewModel.dismissContactPicker()
-            },
-            onDismiss = viewModel::dismissContactPicker,
-        )
-    }
-
-    if (state.showGroupPicker) {
-        ComposeGroupPickerDialog(
-            platform = state.platform,
-            availableGroups = state.availableGroups,
-            initialSelectedIds = state.selectedGroupIds,
-            onConfirm = viewModel::applySelectedGroups,
-            onDismiss = viewModel::dismissGroupPicker,
-        )
-    }
-
     state.inspectingGroupId?.let { targetId ->
         state.selectedGroupSummaries.firstOrNull { it.groupWithMembers.group.id == targetId }?.let { summary ->
             GroupMembersReviewDialog(
@@ -257,12 +204,13 @@ fun ComposeScreen(
         state = state,
         onBack = onBack,
         onSelectPlatform = viewModel::selectPlatform,
-        onRecipientInputChange = viewModel::updateRecipientInput,
-        onAddTypedRecipient = viewModel::addTypedRecipient,
-        onOpenContactPicker = viewModel::openContactPicker,
-        onOpenGroupPicker = viewModel::openGroupPicker,
+        onEditRecipients = {
+            viewModel.stageCurrentSelectionForEdit()
+            onEditRecipients()
+        },
         onInspectGroup = viewModel::inspectGroup,
         onRemoveGroup = viewModel::removeGroup,
+        onRemovePerson = viewModel::removeSelectedPerson,
         onRemoveRecipient = viewModel::removeRecipient,
         onTextChange = viewModel::updateText,
         onApplyTemplate = viewModel::applyTemplate,
@@ -282,12 +230,10 @@ fun ComposeScreenContent(
     state: ComposeUiState,
     onBack: () -> Unit,
     onSelectPlatform: (Platform) -> Unit,
-    onRecipientInputChange: (String) -> Unit,
-    onAddTypedRecipient: () -> Unit,
-    onOpenContactPicker: () -> Unit = {},
-    onOpenGroupPicker: () -> Unit = {},
+    onEditRecipients: () -> Unit = {},
     onInspectGroup: (Long) -> Unit = {},
     onRemoveGroup: (Long) -> Unit = {},
+    onRemovePerson: (Long) -> Unit = {},
     onRemoveRecipient: (Recipient) -> Unit,
     onTextChange: (String) -> Unit,
     onApplyTemplate: (MessageTemplate) -> Unit = {},
@@ -356,20 +302,18 @@ fun ComposeScreenContent(
 
                 RecipientsSection(
                     platform = state.platform,
-                    recipients = state.recipients,
+                    hasAnySelection = state.hasAnySelection,
+                    resolvedIndividuals = state.resolvedIndividuals,
+                    resolvedPeople = state.resolvedPeople,
                     groupSummaries = state.selectedGroupSummaries,
                     resolvedCount = state.resolvedRecipients.size,
-                    skippedGroupMemberCount = state.skippedGroupMemberCount,
-                    input = state.recipientInput,
-                    inputInvalid = state.recipientInputInvalid,
+                    totalSkippedCount = state.totalSkippedCount,
                     validationErrors = state.validationErrors,
-                    onInputChange = onRecipientInputChange,
-                    onAdd = onAddTypedRecipient,
-                    onOpenContactPicker = onOpenContactPicker,
-                    onOpenGroupPicker = onOpenGroupPicker,
+                    onEditRecipients = onEditRecipients,
                     onInspectGroup = onInspectGroup,
                     onRemoveGroup = onRemoveGroup,
-                    onRemove = onRemoveRecipient,
+                    onRemovePerson = onRemovePerson,
+                    onRemoveRecipient = onRemoveRecipient,
                 )
 
                 MessageSection(
@@ -474,82 +418,46 @@ private fun PlatformSection(
 @Composable
 private fun RecipientsSection(
     platform: Platform,
-    recipients: List<Recipient>,
+    hasAnySelection: Boolean,
+    resolvedIndividuals: List<ResolvedIndividualRecipient>,
+    resolvedPeople: List<ResolvedSelectedPerson>,
     groupSummaries: List<SelectedGroupSummary>,
     resolvedCount: Int,
-    skippedGroupMemberCount: Int,
-    input: String,
-    inputInvalid: Boolean,
+    totalSkippedCount: Int,
     validationErrors: Set<ValidationError>,
-    onInputChange: (String) -> Unit,
-    onAdd: () -> Unit,
-    onOpenContactPicker: () -> Unit,
-    onOpenGroupPicker: () -> Unit,
+    onEditRecipients: () -> Unit,
     onInspectGroup: (Long) -> Unit,
     onRemoveGroup: (Long) -> Unit,
-    onRemove: (Recipient) -> Unit,
+    onRemovePerson: (Long) -> Unit,
+    onRemoveRecipient: (Recipient) -> Unit,
 ) {
+    val platformLabel = platformName(platform)
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
-        Text(
-            text = stringResource(R.string.compose_recipients_label),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        val hint = when (platform) {
-            Platform.WHATSAPP, Platform.WHATSAPP_BUSINESS -> stringResource(R.string.compose_recipient_hint_phone)
-            Platform.TELEGRAM -> stringResource(R.string.compose_recipient_hint_telegram)
-            Platform.MESSENGER -> stringResource(R.string.compose_recipient_hint_messenger)
-        }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = onInputChange,
-                placeholder = { Text(hint) },
-                singleLine = true,
-                isError = inputInvalid,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onAdd() }),
-                modifier = Modifier.weight(1f),
+            Text(
+                text = stringResource(R.string.compose_recipients_label),
+                style = MaterialTheme.typography.titleSmall,
             )
-            IconButton(onClick = onAdd) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.compose_add_recipient))
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
-        ) {
-            OutlinedButton(
-                onClick = onOpenContactPicker,
-                modifier = Modifier.weight(1f),
-            ) {
+            OutlinedButton(onClick = onEditRecipients) {
                 Icon(
-                    imageVector = Icons.Filled.PersonSearch,
+                    imageVector = if (hasAnySelection) Icons.Filled.Edit else Icons.Filled.PersonAdd,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(Dimens.SpaceXs))
-                Text(stringResource(R.string.compose_choose_contacts))
-            }
-            OutlinedButton(
-                onClick = onOpenGroupPicker,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Groups,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                Text(
+                    text = stringResource(
+                        if (hasAnySelection) R.string.compose_edit_recipients else R.string.compose_add_recipients,
+                    ),
                 )
-                Spacer(Modifier.width(Dimens.SpaceXs))
-                Text(stringResource(R.string.compose_add_group))
             }
         }
 
-        if (inputInvalid || ValidationError.INVALID_RECIPIENT in validationErrors) {
+        if (ValidationError.INVALID_RECIPIENT in validationErrors) {
             Text(
                 text = stringResource(R.string.err_invalid_recipient),
                 style = MaterialTheme.typography.bodySmall,
@@ -563,7 +471,14 @@ private fun RecipientsSection(
             )
         }
 
-        if (groupSummaries.isNotEmpty() || recipients.isNotEmpty()) {
+        if (groupSummaries.isNotEmpty() || resolvedPeople.isNotEmpty() || resolvedIndividuals.isNotEmpty()) {
+            val incompatibleColors = InputChipDefaults.inputChipColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                labelColor = MaterialTheme.colorScheme.onErrorContainer,
+                leadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+                trailingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+            )
+
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
                 verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
@@ -597,11 +512,68 @@ private fun RecipientsSection(
                         },
                     )
                 }
-                recipients.forEach { recipient ->
+
+                resolvedPeople.forEach { resolved ->
+                    val person = resolved.person
+                    val compatible = resolved.isCompatible
+                    val chipLabel = if (compatible) {
+                        person.displayName
+                    } else {
+                        stringResource(R.string.compose_person_no_channel, person.displayName, platformLabel)
+                    }
                     InputChip(
                         selected = false,
-                        onClick = { onRemove(recipient) },
-                        label = { Text(recipient.label) },
+                        onClick = { onRemovePerson(person.id) },
+                        colors = if (compatible) InputChipDefaults.inputChipColors() else incompatibleColors,
+                        leadingIcon = if (!compatible) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Filled.WarningAmber,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        label = { Text(chipLabel) },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(
+                                    R.string.compose_remove_recipient_cd,
+                                    person.displayName,
+                                ),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                    )
+                }
+
+                resolvedIndividuals.forEach { item ->
+                    val recipient = item.recipient
+                    val compatible = item.isCompatible
+                    val chipLabel = if (compatible) {
+                        recipient.label
+                    } else {
+                        stringResource(R.string.compose_recipient_incompatible, recipient.label, platformLabel)
+                    }
+                    InputChip(
+                        selected = false,
+                        onClick = { onRemoveRecipient(recipient) },
+                        colors = if (compatible) InputChipDefaults.inputChipColors() else incompatibleColors,
+                        leadingIcon = if (!compatible) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Filled.WarningAmber,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        label = { Text(chipLabel) },
                         trailingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.Close,
@@ -609,6 +581,7 @@ private fun RecipientsSection(
                                     R.string.compose_remove_recipient_cd,
                                     recipient.label,
                                 ),
+                                modifier = Modifier.size(18.dp),
                             )
                         },
                     )
@@ -616,14 +589,14 @@ private fun RecipientsSection(
             }
         }
 
-        if (groupSummaries.isNotEmpty() || resolvedCount > 1) {
+        if (groupSummaries.isNotEmpty() || resolvedCount > 1 || totalSkippedCount > 0) {
             val countText = pluralStringResource(R.plurals.compose_recipient_summary, resolvedCount, resolvedCount)
-            val summaryText = if (skippedGroupMemberCount > 0) {
+            val summaryText = if (totalSkippedCount > 0) {
                 stringResource(
                     R.string.compose_recipient_summary_skipped,
                     countText,
-                    skippedGroupMemberCount,
-                    platformName(platform),
+                    totalSkippedCount,
+                    platformLabel,
                 )
             } else {
                 countText
@@ -631,7 +604,11 @@ private fun RecipientsSection(
             Text(
                 text = summaryText,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (resolvedCount == 0 && totalSkippedCount > 0) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
         }
     }
@@ -664,7 +641,7 @@ private fun MessageSection(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                androidx.compose.material3.AssistChip(
+                AssistChip(
                     onClick = onRelationshipClick,
                     label = {
                         Text(
@@ -820,21 +797,6 @@ private fun RecurrenceSection(
     }
 }
 
-private fun readPickedContact(context: Context, uri: Uri): Recipient? {
-    val projection = arrayOf(
-        ContactsContract.CommonDataKinds.Phone.NUMBER,
-        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-    )
-    return context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-        if (!cursor.moveToFirst()) return null
-        val numberIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-        val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-        val number = if (numberIdx >= 0) cursor.getString(numberIdx)?.trim() else null
-        val name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim() else null
-        if (number.isNullOrBlank()) null else Recipient(address = number, displayName = name)
-    }
-}
-
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
@@ -843,13 +805,16 @@ private fun ComposeScreenPreview() {
     val familyGroup = PeopleGroup(1L, "Family", icon = GroupIcon.FAMILY, color = GroupColor.CORAL, createdAt = now)
     val mom = Person(1L, "Mom", phoneNumber = "+15551112222", createdAt = now)
     val dad = Person(2L, "Dad", phoneNumber = "+15553334444", createdAt = now)
+    val alex = Person(3L, "Alex", messengerHandle = "alex.fb", createdAt = now)
+    val alice = Recipient("+8801712345678", "Alice")
     AutoTextTheme(dynamicColor = false) {
         ComposeScreenContent(
             state = ComposeUiState(
                 isLoaded = true,
                 platform = Platform.WHATSAPP,
                 installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
-                recipients = listOf(Recipient("+8801712345678", "Alice")),
+                recipients = listOf(alice),
+                selectedPersonIds = listOf(3L),
                 selectedGroupSummaries = listOf(
                     SelectedGroupSummary(
                         groupWithMembers = GroupWithMembers(familyGroup, listOf(mom, dad)),
@@ -858,19 +823,21 @@ private fun ComposeScreenPreview() {
                         excludedMemberIds = emptySet(),
                     ),
                 ),
+                resolvedIndividuals = listOf(ResolvedIndividualRecipient(alice, isCompatible = true)),
+                resolvedPeople = listOf(ResolvedSelectedPerson(alex, recipient = null)),
                 resolvedRecipients = listOf(
-                    Recipient("+8801712345678", "Alice"),
+                    alice,
                     Recipient("+15551112222", "Mom"),
                     Recipient("+15553334444", "Dad"),
                 ),
+                totalSkippedCount = 1,
                 text = "Meeting starts in 15 minutes.",
                 recurrenceOption = RecurrenceOption.WEEKLY,
                 weeklyDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
             ),
             onBack = {},
             onSelectPlatform = {},
-            onRecipientInputChange = {},
-            onAddTypedRecipient = {},
+            onEditRecipients = {},
             onRemoveRecipient = {},
             onTextChange = {},
             onDateClick = {},
