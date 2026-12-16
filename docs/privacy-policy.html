@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Auto-Text</title>
+  <meta name="description" content="Privacy Policy for Auto-Text (com.fortitude.sendlater) by Fortitude." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">AT</span>
+        <span>Auto-Text</span>
+      </a>
+      <nav class="nav-links" aria-label="Legal navigation">
+        <a href="index.html">Overview</a>
+        <a href="privacy-policy.html" aria-current="page">Privacy Policy</a>
+        <a href="terms-of-service.html">Terms of Service</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>Privacy Policy</h1>
+      <p class="hero-subtitle">
+        This Privacy Policy explains how <strong>Fortitude</strong> handles information when you use the
+        <strong>Auto-Text</strong> Android application.
+      </p>
+      <div class="meta-grid">
+        <div class="meta-item">
+          <strong>App &amp; Package ID</strong>
+          <span>Auto-Text (<code>com.fortitude.sendlater</code>)</span>
+        </div>
+        <div class="meta-item">
+          <strong>Developer</strong>
+          <span>Fortitude</span>
+        </div>
+        <div class="meta-item">
+          <strong>Effective &amp; Updated</strong>
+          <span>December 16, 2026</span>
+        </div>
+        <div class="meta-item">
+          <strong>Contact</strong>
+          <a href="mailto:fortitudedevs@gmail.com">fortitudedevs@gmail.com</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="callout">
+      <h2>Summary</h2>
+      <ul>
+        <li><strong>Zero data collection by Fortitude:</strong> Auto-Text operates completely offline on your device and does not request the <code>INTERNET</code> permission.</li>
+        <li><strong>No servers, accounts, ads, or analytics:</strong> We do not collect, transmit, rent, or sell personal data, usage telemetry, or crash reports.</li>
+        <li><strong>You stay in control:</strong> All permissions (Accessibility, Contacts, Calendar, Notifications, Alarms) are optional or revocable in Android Settings, and all app data can be deleted locally at any time.</li>
+      </ul>
+    </div>
+
+    <section class="doc-section">
+      <h2>1. Data Stored Locally on Your Device</h2>
+      <p>
+        All information created or imported inside Auto-Text is stored strictly in your device's private application
+        storage using an on-device Room SQLite database and Jetpack DataStore preferences. Fortitude has no servers
+        and cannot access your data.
+      </p>
+      <h3>On-Device Database</h3>
+      <ul>
+        <li><strong>Scheduled messages:</strong> Target messaging platform, recipient names and addresses (phone numbers or handles), message text, scheduled date/time, time zone, recurrence rules, delivery mode ("ask before sending" vs. automatic), status, and optional calendar-event link.</li>
+        <li><strong>Delivery logs:</strong> Local history of send attempts, timestamps, outcomes (sent, failed, missed, rejected, or tap-to-send), and local failure reasons.</li>
+        <li><strong>People &amp; groups:</strong> Saved contacts/people (display name, phone number, Telegram handle, Messenger handle, optional relationship label), custom groups (name, note, icon, accent color), and group memberships.</li>
+        <li><strong>Calendar &amp; suggestion preferences:</strong> Hidden or ignored birthday/anniversary/holiday keys, relationship overrides, and dismissed group suggestions.</li>
+      </ul>
+      <h3>On-Device Preferences</h3>
+      <ul>
+        <li>Onboarding completion and Accessibility disclosure consent flags.</li>
+        <li>Birthday, anniversary, and holiday reminder toggles, plus local markers of recently shown reminders so you are not alerted twice for the same occasion.</li>
+      </ul>
+    </section>
+
+    <section class="doc-section">
+      <h2>2. AccessibilityService API Disclosure</h2>
+      <p>
+        Auto-Text uses the Android <code>AccessibilityService</code> API solely as an optional convenience to help send
+        messages that you schedule and confirm.
+      </p>
+      <ul>
+        <li><strong>Explicit user opt-in:</strong> You must review the prominent in-app Accessibility disclosure and manually enable the "Auto-Text sender" service in Android Settings.</li>
+        <li><strong>Strictly scoped to four messaging apps:</strong> In accordance with the service configuration, Auto-Text can only observe window events from WhatsApp (<code>com.whatsapp</code>), WhatsApp Business (<code>com.whatsapp.w4b</code>), Telegram (<code>org.telegram.messenger</code>), and Messenger (<code>com.facebook.orca</code>).</li>
+        <li><strong>Idle until a confirmed send runs:</strong> The service stays idle unless an active send job that you scheduled and confirmed is in progress.</li>
+        <li><strong>Minimal, temporary UI inspection:</strong> After you tap Send on a due message (or allow an automatic alarm action), Auto-Text opens the target chat and temporarily inspects the active window's UI controls (view IDs, labels, and button text) only to tap the Send button—and, for Messenger where deep links do not pre-fill text, to insert your scheduled text into the message input field.</li>
+        <li><strong>No recording, logging, or transmission:</strong> Auto-Text does not read your chat history, does not capture screenshots or screen recordings, and never stores, logs, or transmits accessibility content off your device.</li>
+        <li><strong>Always optional:</strong> You can decline or turn off the Accessibility service at any time in Android Settings and still use Auto-Text with "Ask me before sending" notifications or manual confirm-on-alarm taps.</li>
+      </ul>
+    </section>
+
+    <section class="doc-section">
+      <h2>3. Device Permissions &amp; How They Are Used</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Permission / Capability</th>
+              <th>Purpose</th>
+              <th>Off-Device Sharing</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Accessibility Service</strong><br /><code>BIND_ACCESSIBILITY_SERVICE</code></td>
+              <td>Optional auto-send helper that fills Messenger input (when needed) and taps Send inside WhatsApp, WhatsApp Business, Telegram, or Messenger for a confirmed scheduled message.</td>
+              <td>None. Processed purely in memory on your device.</td>
+            </tr>
+            <tr>
+              <td><strong>Contacts</strong><br /><code>READ_CONTACTS</code></td>
+              <td>Optional. Lets you pick recipients, import contacts into People Groups, and read birthdays/anniversaries saved in your device Contacts.</td>
+              <td>None. Read locally; only numbers/handles you save or schedule are kept in local app storage.</td>
+            </tr>
+            <tr>
+              <td><strong>Calendar</strong><br /><code>READ_CALENDAR</code></td>
+              <td>Optional. Reads local calendar events to surface upcoming birthdays, anniversaries, and holidays for reminders and one-tap message scheduling.</td>
+              <td>None. Processed locally on your device.</td>
+            </tr>
+            <tr>
+              <td><strong>Exact Alarms &amp; System Broadcasts</strong><br /><code>SCHEDULE_EXACT_ALARM</code>,<br /><code>RECEIVE_BOOT_COMPLETED</code></td>
+              <td>Triggers scheduled messages and daily occasion checks at the exact time you select, and restores active alarms after your device reboots, updates, or changes time zone.</td>
+              <td>None.</td>
+            </tr>
+            <tr>
+              <td><strong>Notifications, Full-Screen Alerts, Vibration &amp; Wake Lock</strong><br /><code>POST_NOTIFICATIONS</code>,<br /><code>USE_FULL_SCREEN_INTENT</code>,<br /><code>VIBRATE</code>, <code>WAKE_LOCK</code></td>
+              <td>Displays the ringing alarm screen over the lock screen when a scheduled message is ready, and posts reminder, tap-to-send, and delivery status notifications.</td>
+              <td>None.</td>
+            </tr>
+            <tr>
+              <td><strong>Package Visibility</strong><br />(<code>&lt;queries&gt;</code> for 4 apps)</td>
+              <td>Checks only whether WhatsApp, WhatsApp Business, Telegram, or Messenger are installed so Auto-Text can display app status and open chats.</td>
+              <td>None. Auto-Text does not query other installed apps.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="doc-section">
+      <h2>4. Third-Party Services &amp; Data Handoff</h2>
+      <ul>
+        <li><strong>Messaging platforms:</strong> When a scheduled message is sent (either manually by you or via the Accessibility helper), Auto-Text launches WhatsApp, WhatsApp Business, Telegram, or Messenger using an Android intent/deep link containing your chosen recipient and message text. Once handed over, transmission and storage of that message are governed by that third-party app's own Privacy Policy and Terms.</li>
+        <li><strong>Android Auto Backup:</strong> Auto-Text leaves standard Android Auto Backup enabled (<code>allowBackup="true"</code>). If you have device backup enabled in Android Settings, the Android operating system may back up Auto-Text's local database and preferences to your personal Google Drive backup under Google's privacy terms. Fortitude has no access to your backups, and you can disable or delete them in your device's Android Backup settings.</li>
+        <li><strong>External legal links:</strong> Tapping "Privacy Policy" or "Terms of Service" inside Auto-Text's Settings opens your device's web browser to load these pages hosted on GitHub Pages. Auto-Text itself never makes network requests.</li>
+      </ul>
+    </section>
+
+    <section class="doc-section">
+      <h2>5. Data Retention &amp; Deletion</h2>
+      <p>
+        Your data remains on your device only for as long as you keep it in Auto-Text:
+      </p>
+      <ul>
+        <li>You can delete individual scheduled messages (which also removes their delivery logs), saved people, or groups directly inside the app at any time.</li>
+        <li>You can revoke Contacts, Calendar, Notifications, Alarms, or Accessibility permissions at any time in Android Settings.</li>
+        <li>You can erase all Auto-Text data permanently by clearing the app's storage in Android Settings or uninstalling Auto-Text.</li>
+      </ul>
+    </section>
+
+    <section class="doc-section">
+      <h2>6. Security</h2>
+      <p>
+        Because Auto-Text stores your scheduled messages, contacts, and logs locally in Android's sandboxed app storage
+        without internet access, your data never leaves your phone through Auto-Text. We recommend protecting your device
+        with a screen lock (PIN, pattern, password, or biometrics) to prevent unauthorized physical access.
+      </p>
+    </section>
+
+    <section class="doc-section">
+      <h2>7. Children's Privacy</h2>
+      <p>
+        Auto-Text is not directed to children under the age of 13 (or the minimum age required in your jurisdiction).
+        Fortitude does not knowingly collect personal information from anyone, including children.
+      </p>
+    </section>
+
+    <section class="doc-section">
+      <h2>8. Changes to This Privacy Policy</h2>
+      <p>
+        We may update this Privacy Policy from time to time to reflect app improvements or legal requirements.
+        Any changes will be posted on this page with an updated "Effective &amp; Updated" date at the top.
+      </p>
+    </section>
+
+    <section class="doc-section">
+      <h2>9. Contact Us</h2>
+      <p>
+        If you have any questions or requests regarding this Privacy Policy or Auto-Text's privacy practices, please
+        contact <strong>Fortitude</strong> at <a href="mailto:fortitudedevs@gmail.com">fortitudedevs@gmail.com</a>.
+      </p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>&copy; 2026 Fortitude. All rights reserved.</span>
+    <span><a href="index.html">Overview</a> &middot; <a href="terms-of-service.html">Terms of Service</a></span>
+  </footer>
+</body>
+</html>
