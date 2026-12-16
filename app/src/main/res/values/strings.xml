@@ -192,6 +192,11 @@
     <string name="settings_section_about">Privacy &amp; info</string>
     <string name="settings_disclosure_row">Accessibility API disclosure</string>
     <string name="settings_disclosure_row_sub">How SendLater uses Android Accessibility</string>
+    <string name="settings_privacy_policy_row">Privacy Policy</string>
+    <string name="settings_privacy_policy_row_sub">How Auto-Text handles your data</string>
+    <string name="settings_terms_of_service_row">Terms of Service</string>
+    <string name="settings_terms_of_service_row_sub">Rules and disclaimers for using Auto-Text</string>
+    <string name="error_no_browser">No browser app found to open this link.</string>
     <string name="settings_version_row">Version %1$s</string>
     <string name="settings_installed">Installed</string>
 

@@ -1,12 +1,19 @@
 package com.fortitude.sendlater.presentation.ui.components
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.core.net.toUri
 
-/** Builds platform Settings intents safely from an Activity/Compose Context. */
+/** Public legal documentation URLs hosted on GitHub Pages. */
+object LegalLinks {
+    const val PRIVACY_POLICY_URL = "https://karimthecoder.github.io/Text-Clock/privacy-policy.html"
+    const val TERMS_OF_SERVICE_URL = "https://karimthecoder.github.io/Text-Clock/terms-of-service.html"
+}
+
+/** Builds platform Settings and browser intents safely from an Activity/Compose Context. */
 object SystemSettingsIntents {
 
     fun openAccessibilitySettings(context: Context) {
@@ -55,4 +62,15 @@ object SystemSettingsIntents {
         )
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+
+    /** Opens an external HTTP(S) URL in the user's browser; returns false if no handler exists. */
+    fun openUrl(context: Context, url: String): Boolean =
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, url.toUri())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
 }
