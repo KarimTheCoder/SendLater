@@ -1,6 +1,8 @@
 package com.fortitude.sendlater.presentation.ui.settings
 
+import android.content.Context
 import android.content.res.Configuration
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,9 +15,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fortitude.sendlater.R
 import com.fortitude.sendlater.domain.model.Platform
 import com.fortitude.sendlater.presentation.ui.components.AccessibilityDisclosureDialog
+import com.fortitude.sendlater.presentation.ui.components.LegalLinks
 import com.fortitude.sendlater.presentation.ui.components.PlatformBadge
 import com.fortitude.sendlater.presentation.ui.components.SystemSettingsIntents
 import com.fortitude.sendlater.presentation.ui.components.appVersionName
@@ -86,7 +93,15 @@ fun SettingsScreen(
         onToggleCalendarReminders = viewModel::setCalendarRemindersEnabled,
         onToggleHolidayReminders = viewModel::setHolidayRemindersEnabled,
         onDisclosureClick = viewModel::showDisclosureReadOnly,
+        onPrivacyPolicyClick = { openLegalUrl(context, LegalLinks.PRIVACY_POLICY_URL) },
+        onTermsOfServiceClick = { openLegalUrl(context, LegalLinks.TERMS_OF_SERVICE_URL) },
     )
+}
+
+private fun openLegalUrl(context: Context, url: String) {
+    if (!SystemSettingsIntents.openUrl(context, url)) {
+        Toast.makeText(context, R.string.error_no_browser, Toast.LENGTH_SHORT).show()
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,6 +119,8 @@ fun SettingsScreenContent(
     onToggleCalendarReminders: (Boolean) -> Unit = {},
     onToggleHolidayReminders: (Boolean) -> Unit = {},
     onDisclosureClick: () -> Unit,
+    onPrivacyPolicyClick: () -> Unit = {},
+    onTermsOfServiceClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -235,6 +252,18 @@ fun SettingsScreenContent(
                 ) {
                     Text(stringResource(R.string.settings_disclosure_row))
                 }
+                ExternalLinkRow(
+                    title = stringResource(R.string.settings_privacy_policy_row),
+                    subtitle = stringResource(R.string.settings_privacy_policy_row_sub),
+                    icon = Icons.Filled.PrivacyTip,
+                    onClick = onPrivacyPolicyClick,
+                )
+                ExternalLinkRow(
+                    title = stringResource(R.string.settings_terms_of_service_row),
+                    subtitle = stringResource(R.string.settings_terms_of_service_row_sub),
+                    icon = Icons.Filled.Description,
+                    onClick = onTermsOfServiceClick,
+                )
                 ListItem(
                     supportingContent = { Text(stringResource(R.string.settings_version_row, versionName)) },
                 ) {
@@ -242,6 +271,23 @@ fun SettingsScreenContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExternalLinkRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    ListItem(
+        onClick = onClick,
+        supportingContent = { Text(subtitle) },
+        leadingContent = { Icon(icon, contentDescription = null) },
+        trailingContent = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+    ) {
+        Text(title)
     }
 }
 
