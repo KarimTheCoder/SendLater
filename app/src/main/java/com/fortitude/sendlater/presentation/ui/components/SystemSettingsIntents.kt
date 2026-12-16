@@ -9,8 +9,8 @@ import androidx.core.net.toUri
 
 /** Public legal documentation URLs hosted on GitHub Pages. */
 object LegalLinks {
-    const val PRIVACY_POLICY_URL = "https://karimthecoder.github.io/Text-Clock/privacy-policy.html"
-    const val TERMS_OF_SERVICE_URL = "https://karimthecoder.github.io/Text-Clock/terms-of-service.html"
+    const val PRIVACY_POLICY_URL = "https://karimthecoder.github.io/SendLater/privacy-policy.html"
+    const val TERMS_OF_SERVICE_URL = "https://karimthecoder.github.io/SendLater/terms-of-service.html"
 }
 
 /** Builds platform Settings and browser intents safely from an Activity/Compose Context. */
