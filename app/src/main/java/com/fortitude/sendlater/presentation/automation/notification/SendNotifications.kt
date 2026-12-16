@@ -114,6 +114,7 @@ class SendNotifications @Inject constructor(
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ALARMS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor())
             .setContentTitle(title)
             .setContentText(message.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message.text))
@@ -161,6 +162,7 @@ class SendNotifications @Inject constructor(
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ACTIONS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor())
             .setContentTitle(title)
             .setContentText(reasonText)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$reasonText\n\"${message.text}\""))
@@ -196,6 +198,7 @@ class SendNotifications @Inject constructor(
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_RESULTS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor())
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -265,6 +268,7 @@ class SendNotifications @Inject constructor(
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_CALENDAR_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor())
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -274,6 +278,8 @@ class SendNotifications @Inject constructor(
 
         postSafely(requestCode, notification)
     }
+
+    private fun accentColor(): Int = ContextCompat.getColor(context, R.color.brand_primary)
 
     private fun platformLabel(platform: Platform): String = when (platform) {
         Platform.WHATSAPP -> context.getString(R.string.platform_whatsapp)
