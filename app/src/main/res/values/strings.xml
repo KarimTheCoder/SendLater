@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Auto-Text</string>
-    <string name="a11y_service_label">Auto-Text sender</string>
-    <string name="a11y_service_description">After you confirm Send on a due message, Auto-Text uses this service to open WhatsApp, WhatsApp Business, Telegram, or Messenger and tap Send (and fill the message field in Messenger). It temporarily inspects only those apps\' UI controls to find Send, does not store or transmit that content, and stays idle unless a confirmed send is in progress.</string>
+    <string name="app_name">SendLater</string>
+    <string name="a11y_service_label">SendLater sender</string>
+    <string name="a11y_service_description">After you confirm Send on a due message, SendLater uses this service to open WhatsApp, WhatsApp Business, Telegram, or Messenger and tap Send (and fill the message field in Messenger). It temporarily inspects only those apps\' UI controls to find Send, does not store or transmit that content, and stays idle unless a confirmed send is in progress.</string>
 
     <!-- Platforms -->
     <string name="platform_whatsapp">WhatsApp</string>
@@ -66,7 +66,7 @@
     <string name="reason_unknown">Unknown error</string>
 
     <!-- Onboarding & Permissions -->
-    <string name="onboarding_title">Set up Auto-Text</string>
+    <string name="onboarding_title">Set up SendLater</string>
     <string name="onboarding_subtitle">Grant the permissions below so scheduled messages can fire on time and send automatically.</string>
     <string name="perm_notifications_title">Notifications</string>
     <string name="perm_notifications_desc">Alerts you if a message needs manual confirmation or fails to send.</string>
@@ -88,7 +88,7 @@
 
     <!-- Prominent Accessibility Disclosure -->
     <string name="disclosure_title">Accessibility Service Disclosure</string>
-    <string name="disclosure_body">Auto-Text uses the Android AccessibilityService API only to send messages you schedule and then confirm.\n\n• After you tap Send on a due message, Auto-Text opens WhatsApp, WhatsApp Business, Telegram, or Messenger and taps Send (and may fill the message field in Messenger).\n• To find those controls, the service temporarily inspects the UI tree of those four apps only (view IDs, labels, and button text). It does not store, log, or transmit that content.\n• The service is limited to those packages and stays idle unless a send you confirmed is in progress.\n• You can disable this service in Android Settings, decline this consent, or use \"Ask me before sending\" / confirm-on-alarm without enabling auto-send.</string>
+    <string name="disclosure_body">SendLater uses the Android AccessibilityService API only to send messages you schedule and then confirm.\n\n• After you tap Send on a due message, SendLater opens WhatsApp, WhatsApp Business, Telegram, or Messenger and taps Send (and may fill the message field in Messenger).\n• To find those controls, the service temporarily inspects the UI tree of those four apps only (view IDs, labels, and button text). It does not store, log, or transmit that content.\n• The service is limited to those packages and stays idle unless a send you confirmed is in progress.\n• You can disable this service in Android Settings, decline this consent, or use \"Ask me before sending\" / confirm-on-alarm without enabling auto-send.</string>
     <string name="disclosure_agree">Agree &amp; Open Settings</string>
     <string name="disclosure_decline">Not now</string>
 
@@ -121,7 +121,7 @@
     <string name="compose_title_new">Schedule message</string>
     <string name="compose_title_edit">Edit message</string>
     <string name="compose_platform_label">Messenger app</string>
-    <string name="compose_messenger_beta_hint">Messenger cannot pre-fill text via link; Auto-Text pastes your text when the chat opens.</string>
+    <string name="compose_messenger_beta_hint">Messenger cannot pre-fill text via link; SendLater pastes your text when the chat opens.</string>
     <string name="compose_recipients_label">Recipients</string>
     <string name="compose_add_recipients">Add recipients</string>
     <string name="compose_edit_recipients">Edit recipients</string>
@@ -191,7 +191,7 @@
     <string name="settings_section_apps">Detected apps</string>
     <string name="settings_section_about">Privacy &amp; info</string>
     <string name="settings_disclosure_row">Accessibility API disclosure</string>
-    <string name="settings_disclosure_row_sub">How Auto-Text uses Android Accessibility</string>
+    <string name="settings_disclosure_row_sub">How SendLater uses Android Accessibility</string>
     <string name="settings_version_row">Version %1$s</string>
     <string name="settings_installed">Installed</string>
 
@@ -219,7 +219,7 @@
     <string name="occasion_special_date">Special Date</string>
     <string name="occasion_holiday">Holiday</string>
     <string name="calendar_connect_title">Never miss important dates</string>
-    <string name="calendar_connect_body">Auto-Text reads birthdays and anniversaries from your device Contacts and Calendar completely offline so you can schedule wishes in one tap.</string>
+    <string name="calendar_connect_body">SendLater reads birthdays and anniversaries from your device Contacts and Calendar completely offline so you can schedule wishes in one tap.</string>
     <string name="calendar_connect_both">Connect Contacts &amp; Calendar</string>
     <string name="calendar_connect_contacts_only">Connect Contacts only</string>
     <string name="calendar_connect_calendar_only">Connect Calendar only</string>

@@ -5,29 +5,45 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.fortitude.sendlater.domain.model.OccasionType
 import com.fortitude.sendlater.domain.model.Relationship
 import com.fortitude.sendlater.presentation.automation.notification.SendNotifications
 import com.fortitude.sendlater.presentation.ui.calendar.ComposePrefill
 import com.fortitude.sendlater.presentation.ui.navigation.AutoTextNavHost
 import com.fortitude.sendlater.presentation.ui.navigation.LaunchDestination
+import com.fortitude.sendlater.presentation.ui.navigation.MainViewModel
 import com.fortitude.sendlater.presentation.ui.theme.AutoTextTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val mainViewModel: MainViewModel by viewModels()
     private var launchDestination by mutableStateOf<LaunchDestination?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        splashScreen.setKeepOnScreenCondition { mainViewModel.startRoute.value == null }
+        splashScreen.setOnExitAnimationListener { splashScreenView ->
+            splashScreenView.view.animate()
+                .alpha(0f)
+                .setDuration(200L)
+                .withEndAction { splashScreenView.remove() }
+                .start()
+        }
         enableEdgeToEdge()
         launchDestination = parseDestination(intent)
         setContent {
             AutoTextTheme {
-                AutoTextNavHost(launchDestination = launchDestination)
+                AutoTextNavHost(
+                    launchDestination = launchDestination,
+                    mainViewModel = mainViewModel,
+                )
             }
         }
     }
