@@ -9,7 +9,7 @@ plugins {
 }
 
 android {
-    namespace = "com.envobyte.autotext"
+    namespace = "com.fortitude.sendlater"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -17,7 +17,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.envobyte.autotext"
+        applicationId = "com.fortitude.sendlater"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

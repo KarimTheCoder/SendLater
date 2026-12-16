@@ -21,6 +21,6 @@ Follow these Git workflow and Android repository hygiene rules across all change
   - Example: `git tag -a v0.1.0 -m "Internal alpha: WhatsApp alarm send, snooze, reject"`
 
 ## Android & Room Git Hygiene
-- **Commit Room schemas:** Always commit exported schemas under `app/schemas/com.envobyte.autotext.data.local.AppDatabase/*.json` in the same commit as any `@Database` version bump and `Migration`. Never edit historical schema JSON files.
+- **Commit Room schemas:** Always commit exported schemas under `app/schemas/com.fortitude.sendlater.data.local.AppDatabase/*.json` in the same commit as any `@Database` version bump and `Migration`. Never edit historical schema JSON files.
 - **Keep signing & secrets out of Git:** Never commit `local.properties`, `*.jks`, `*.keystore`, `keystore.properties`, or private `google-services.json` files.
 - **Pre-merge verification gate:** Verify `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease` passes before merging into `main` or tagging a release.
