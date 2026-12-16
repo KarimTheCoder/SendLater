@@ -79,6 +79,7 @@ import com.fortitude.sendlater.presentation.ui.calendar.ComposePrefill
 import com.fortitude.sendlater.presentation.ui.components.MessageStatusChip
 import com.fortitude.sendlater.presentation.ui.groups.GroupsTab
 import com.fortitude.sendlater.presentation.ui.components.PlatformBadge
+import com.fortitude.sendlater.presentation.ui.components.ScheduledEmptyIllustration
 import com.fortitude.sendlater.presentation.ui.components.SendOutcomeChip
 import com.fortitude.sendlater.presentation.ui.components.failureReasonLabel
 import com.fortitude.sendlater.presentation.ui.components.formatInstant
@@ -307,6 +308,7 @@ private fun ScheduledList(
             EmptyState(
                 title = stringResource(R.string.home_empty_scheduled_title),
                 body = stringResource(R.string.home_empty_scheduled_body),
+                illustration = { ScheduledEmptyIllustration() },
             )
         }
         return
@@ -564,6 +566,7 @@ private fun HistoryCard(
 private fun EmptyState(
     title: String,
     body: String,
+    illustration: (@Composable () -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier
@@ -575,6 +578,10 @@ private fun EmptyState(
             modifier = Modifier.widthIn(max = 360.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (illustration != null) {
+                illustration()
+                Spacer(Modifier.height(Dimens.SpaceLg))
+            }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
@@ -588,6 +595,29 @@ private fun EmptyState(
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun HomeScheduledEmptyPreview() {
+    AutoTextTheme(dynamicColor = false) {
+        HomeScreenContent(
+            state = HomeUiState(
+                isLoading = false,
+                messages = emptyList(),
+                accessibilityEnabled = false,
+            ),
+            snackbarHostState = SnackbarHostState(),
+            onSelectTab = {},
+            onNewMessage = {},
+            onMessageClick = {},
+            onTogglePause = {},
+            onRequestDelete = {},
+            onSettingsClick = {},
+            onFixSetupClick = {},
+        )
     }
 }
 
