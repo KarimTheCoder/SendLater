@@ -206,30 +206,20 @@ fun HomeScreenContent(
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(
-                    selected = state.selectedTab == HomeTab.SCHEDULED,
-                    onClick = { onSelectTab(HomeTab.SCHEDULED) },
-                    icon = { Icon(Icons.Filled.Schedule, contentDescription = null) },
-                    label = { Text(stringResource(R.string.home_tab_scheduled)) },
-                )
-                NavigationBarItem(
-                    selected = state.selectedTab == HomeTab.CALENDAR,
-                    onClick = { onSelectTab(HomeTab.CALENDAR) },
-                    icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null) },
-                    label = { Text(stringResource(R.string.home_tab_calendar)) },
-                )
-                NavigationBarItem(
-                    selected = state.selectedTab == HomeTab.GROUPS,
-                    onClick = { onSelectTab(HomeTab.GROUPS) },
-                    icon = { Icon(Icons.Filled.Groups, contentDescription = null) },
-                    label = { Text(stringResource(R.string.home_tab_people)) },
-                )
-                NavigationBarItem(
-                    selected = state.selectedTab == HomeTab.HISTORY,
-                    onClick = { onSelectTab(HomeTab.HISTORY) },
-                    icon = { Icon(Icons.Filled.History, contentDescription = null) },
-                    label = { Text(stringResource(R.string.home_tab_history)) },
-                )
+                HomeTab.entries.forEach { tab ->
+                    val (icon, labelRes) = when (tab) {
+                        HomeTab.SCHEDULED -> Icons.Filled.Schedule to R.string.home_tab_scheduled
+                        HomeTab.HISTORY -> Icons.Filled.History to R.string.home_tab_history
+                        HomeTab.CALENDAR -> Icons.Filled.CalendarMonth to R.string.home_tab_calendar
+                        HomeTab.GROUPS -> Icons.Filled.Groups to R.string.home_tab_people
+                    }
+                    NavigationBarItem(
+                        selected = state.selectedTab == tab,
+                        onClick = { onSelectTab(tab) },
+                        icon = { Icon(icon, contentDescription = null) },
+                        label = { Text(stringResource(labelRes)) },
+                    )
+                }
             }
         },
         floatingActionButton = {
@@ -272,13 +262,13 @@ fun HomeScreenContent(
                             onTogglePause = onTogglePause,
                             onRequestDelete = onRequestDelete,
                         )
-                        HomeTab.CALENDAR -> calendarContent()
-                        HomeTab.GROUPS -> groupsContent()
                         HomeTab.HISTORY -> HistoryList(
                             history = state.history,
                             columns = columns,
                             onMessageClick = onMessageClick,
                         )
+                        HomeTab.CALENDAR -> calendarContent()
+                        HomeTab.GROUPS -> groupsContent()
                     }
                 }
             }

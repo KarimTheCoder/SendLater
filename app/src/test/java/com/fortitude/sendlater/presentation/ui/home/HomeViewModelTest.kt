@@ -67,6 +67,14 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `bottom bar tab order places history second`() {
+        assertEquals(
+            listOf(HomeTab.SCHEDULED, HomeTab.HISTORY, HomeTab.CALENDAR, HomeTab.GROUPS),
+            HomeTab.entries,
+        )
+    }
+
+    @Test
     fun `observes messages, switches tabs, and refreshes capabilities`() = runTest {
         val sample = insertSample()
         val vm = createViewModel()

@@ -24,9 +24,9 @@ import javax.inject.Inject
 
 enum class HomeTab {
     SCHEDULED,
+    HISTORY,
     CALENDAR,
     GROUPS,
-    HISTORY,
 }
 
 sealed interface HomeEvent {
