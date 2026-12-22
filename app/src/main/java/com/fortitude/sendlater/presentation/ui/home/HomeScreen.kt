@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -208,8 +208,8 @@ fun HomeScreenContent(
             NavigationBar {
                 HomeTab.entries.forEach { tab ->
                     val (icon, labelRes) = when (tab) {
-                        HomeTab.SCHEDULED -> Icons.Filled.Schedule to R.string.home_tab_scheduled
-                        HomeTab.HISTORY -> Icons.Filled.History to R.string.home_tab_history
+                        HomeTab.SCHEDULED -> Icons.Filled.Home to R.string.home_tab_scheduled
+                        HomeTab.HISTORY -> Icons.Filled.Schedule to R.string.home_tab_history
                         HomeTab.CALENDAR -> Icons.Filled.CalendarMonth to R.string.home_tab_calendar
                         HomeTab.GROUPS -> Icons.Filled.Groups to R.string.home_tab_people
                     }

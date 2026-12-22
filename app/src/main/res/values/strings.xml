@@ -93,8 +93,8 @@
     <string name="disclosure_decline">Not now</string>
 
     <!-- Home -->
-    <string name="home_tab_scheduled">Scheduled</string>
-    <string name="home_tab_history">History</string>
+    <string name="home_tab_scheduled">Home</string>
+    <string name="home_tab_history">Scheduled</string>
     <string name="home_settings_cd">Settings</string>
     <string name="home_new_message_cd">Schedule message</string>
     <string name="home_banner_a11y_off">Auto-send service is off. Messages will prompt with a notification until enabled.</string>
