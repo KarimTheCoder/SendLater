@@ -23,10 +23,15 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class HomeTab {
+    HOME,
     SCHEDULED,
-    HISTORY,
     CALENDAR,
     GROUPS,
+}
+
+enum class ScheduledSubTab {
+    PENDING,
+    HISTORY,
 }
 
 sealed interface HomeEvent {
@@ -35,7 +40,8 @@ sealed interface HomeEvent {
 
 data class HomeUiState(
     val isLoading: Boolean = true,
-    val selectedTab: HomeTab = HomeTab.SCHEDULED,
+    val selectedTab: HomeTab = HomeTab.HOME,
+    val selectedScheduledSubTab: ScheduledSubTab = ScheduledSubTab.PENDING,
     val messages: List<ScheduledMessage> = emptyList(),
     val history: List<SendLog> = emptyList(),
     val accessibilityEnabled: Boolean = true,
@@ -52,23 +58,27 @@ class HomeViewModel @Inject constructor(
     private val capabilities: SystemCapabilities,
 ) : ViewModel() {
 
-    private val selectedTab = MutableStateFlow(HomeTab.SCHEDULED)
+    private val selectedTab = MutableStateFlow(HomeTab.HOME)
+    private val selectedScheduledSubTab = MutableStateFlow(ScheduledSubTab.PENDING)
     private val pendingDeleteId = MutableStateFlow<Long?>(null)
     private val capabilityFlags = MutableStateFlow(readCapabilities())
 
     private val _events = MutableSharedFlow<HomeEvent>()
     val events: SharedFlow<HomeEvent> = _events.asSharedFlow()
 
+    private val tabSelection = combine(selectedTab, selectedScheduledSubTab, ::Pair)
+
     val uiState: StateFlow<HomeUiState> = combine(
         observeUpcomingScheduledMessages(),
         observeSendHistory(),
-        selectedTab,
+        tabSelection,
         capabilityFlags,
         pendingDeleteId,
-    ) { messages, history, tab, caps, deleteId ->
+    ) { messages, history, (tab, scheduledSubTab), caps, deleteId ->
         HomeUiState(
             isLoading = false,
             selectedTab = tab,
+            selectedScheduledSubTab = scheduledSubTab,
             messages = messages,
             history = history,
             accessibilityEnabled = caps.first,
@@ -87,6 +97,10 @@ class HomeViewModel @Inject constructor(
 
     fun selectTab(tab: HomeTab) {
         selectedTab.value = tab
+    }
+
+    fun selectScheduledSubTab(tab: ScheduledSubTab) {
+        selectedScheduledSubTab.value = tab
     }
 
     fun togglePause(message: ScheduledMessage) {

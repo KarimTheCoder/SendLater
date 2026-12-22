@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -43,10 +45,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -99,7 +103,7 @@ fun HomeScreen(
     onOpenComposePrefill: (ComposePrefill) -> Unit = {},
     onOpenComposeFromSelection: () -> Unit = {},
     onGroupClick: (Long) -> Unit = {},
-    initialTab: HomeTab = HomeTab.SCHEDULED,
+    initialTab: HomeTab = HomeTab.HOME,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -107,7 +111,7 @@ fun HomeScreen(
     val resumeFailedMessage by rememberUpdatedState(stringResource(R.string.snackbar_resumed_failed))
 
     LaunchedEffect(initialTab) {
-        if (initialTab != HomeTab.SCHEDULED) {
+        if (initialTab != HomeTab.HOME) {
             viewModel.selectTab(initialTab)
         }
     }
@@ -151,6 +155,7 @@ fun HomeScreen(
         state = state,
         snackbarHostState = snackbarHostState,
         onSelectTab = viewModel::selectTab,
+        onSelectScheduledSubTab = viewModel::selectScheduledSubTab,
         onNewMessage = onNewMessage,
         onMessageClick = onMessageClick,
         onTogglePause = viewModel::togglePause,
@@ -185,6 +190,7 @@ fun HomeScreenContent(
     onSettingsClick: () -> Unit,
     onFixSetupClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onSelectScheduledSubTab: (ScheduledSubTab) -> Unit = {},
     calendarContent: @Composable () -> Unit = {},
     groupsContent: @Composable () -> Unit = {},
 ) {
@@ -208,8 +214,8 @@ fun HomeScreenContent(
             NavigationBar {
                 HomeTab.entries.forEach { tab ->
                     val (icon, labelRes) = when (tab) {
-                        HomeTab.SCHEDULED -> Icons.Filled.Home to R.string.home_tab_scheduled
-                        HomeTab.HISTORY -> Icons.Filled.Schedule to R.string.home_tab_history
+                        HomeTab.HOME -> Icons.Filled.Home to R.string.home_tab_home
+                        HomeTab.SCHEDULED -> Icons.Filled.Schedule to R.string.home_tab_scheduled
                         HomeTab.CALENDAR -> Icons.Filled.CalendarMonth to R.string.home_tab_calendar
                         HomeTab.GROUPS -> Icons.Filled.Groups to R.string.home_tab_people
                     }
@@ -253,7 +259,7 @@ fun HomeScreenContent(
                     }
 
                     when (state.selectedTab) {
-                        HomeTab.SCHEDULED -> ScheduledList(
+                        HomeTab.HOME -> ScheduledList(
                             messages = state.messages,
                             columns = columns,
                             bannerText = bannerText,
@@ -262,15 +268,94 @@ fun HomeScreenContent(
                             onTogglePause = onTogglePause,
                             onRequestDelete = onRequestDelete,
                         )
-                        HomeTab.HISTORY -> HistoryList(
+                        HomeTab.SCHEDULED -> ScheduledTabSection(
+                            selectedSubTab = state.selectedScheduledSubTab,
+                            onSelectSubTab = onSelectScheduledSubTab,
+                            messages = state.messages,
                             history = state.history,
                             columns = columns,
                             onMessageClick = onMessageClick,
+                            onTogglePause = onTogglePause,
+                            onRequestDelete = onRequestDelete,
                         )
                         HomeTab.CALENDAR -> calendarContent()
                         HomeTab.GROUPS -> groupsContent()
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduledTabSection(
+    selectedSubTab: ScheduledSubTab,
+    onSelectSubTab: (ScheduledSubTab) -> Unit,
+    messages: List<ScheduledMessage>,
+    history: List<SendLog>,
+    columns: Int,
+    onMessageClick: (Long) -> Unit,
+    onTogglePause: (ScheduledMessage) -> Unit,
+    onRequestDelete: (Long) -> Unit,
+) {
+    val pagerState = rememberPagerState(
+        initialPage = selectedSubTab.ordinal,
+        pageCount = { ScheduledSubTab.entries.size },
+    )
+    val currentSubTab by rememberUpdatedState(selectedSubTab)
+    val currentOnSelectSubTab by rememberUpdatedState(onSelectSubTab)
+
+    LaunchedEffect(selectedSubTab) {
+        if (pagerState.targetPage != selectedSubTab.ordinal) {
+            pagerState.animateScrollToPage(selectedSubTab.ordinal)
+        }
+    }
+
+    LaunchedEffect(pagerState.settledPage) {
+        val settled = ScheduledSubTab.entries[pagerState.settledPage]
+        if (settled != currentSubTab) {
+            currentOnSelectSubTab(settled)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        PrimaryTabRow(selectedTabIndex = pagerState.targetPage) {
+            ScheduledSubTab.entries.forEach { subTab ->
+                val labelRes = when (subTab) {
+                    ScheduledSubTab.PENDING -> R.string.scheduled_tab_pending
+                    ScheduledSubTab.HISTORY -> R.string.scheduled_tab_history
+                }
+                Tab(
+                    selected = pagerState.targetPage == subTab.ordinal,
+                    onClick = { onSelectSubTab(subTab) },
+                    text = {
+                        Text(
+                            text = stringResource(labelRes),
+                            maxLines = 1,
+                        )
+                    },
+                )
+            }
+        }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            when (ScheduledSubTab.entries[page]) {
+                ScheduledSubTab.PENDING -> ScheduledList(
+                    messages = messages,
+                    columns = columns,
+                    bannerText = null,
+                    onFixSetupClick = {},
+                    onMessageClick = onMessageClick,
+                    onTogglePause = onTogglePause,
+                    onRequestDelete = onRequestDelete,
+                )
+                ScheduledSubTab.HISTORY -> HistoryList(
+                    history = history,
+                    columns = columns,
+                    onMessageClick = onMessageClick,
+                )
             }
         }
     }
@@ -650,6 +735,43 @@ private fun HomeScheduledPreview() {
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
+private fun HomeScheduledPendingPreview() {
+    val sample = ScheduledMessage(
+        id = 1L,
+        platform = Platform.WHATSAPP,
+        recipients = listOf(Recipient("+8801712345678", "Alice")),
+        text = "Happy birthday! Wishing you a wonderful year ahead.",
+        anchor = LocalDateTime.parse("2026-12-03T00:00"),
+        zoneId = ZoneId.of("UTC"),
+        recurrence = Recurrence.Yearly,
+        nextFireAt = Instant.parse("2026-12-03T00:00:00Z"),
+        status = MessageStatus.SCHEDULED,
+        askBeforeSend = false,
+        createdAt = Instant.parse("2026-12-02T12:00:00Z"),
+    )
+    AutoTextTheme(dynamicColor = false) {
+        HomeScreenContent(
+            state = HomeUiState(
+                isLoading = false,
+                selectedTab = HomeTab.SCHEDULED,
+                selectedScheduledSubTab = ScheduledSubTab.PENDING,
+                messages = listOf(sample),
+            ),
+            snackbarHostState = SnackbarHostState(),
+            onSelectTab = {},
+            onNewMessage = {},
+            onMessageClick = {},
+            onTogglePause = {},
+            onRequestDelete = {},
+            onSettingsClick = {},
+            onFixSetupClick = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
 private fun HomeHistoryPreview() {
     val log = SendLog(
         id = 1L,
@@ -665,7 +787,8 @@ private fun HomeHistoryPreview() {
         HomeScreenContent(
             state = HomeUiState(
                 isLoading = false,
-                selectedTab = HomeTab.HISTORY,
+                selectedTab = HomeTab.SCHEDULED,
+                selectedScheduledSubTab = ScheduledSubTab.HISTORY,
                 history = listOf(log),
             ),
             snackbarHostState = SnackbarHostState(),

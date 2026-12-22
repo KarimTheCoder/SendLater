@@ -52,7 +52,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val RESULT_RECIPIENT_SELECTION = "recipient_selection_result"
 
-    fun home(tab: HomeTab = HomeTab.SCHEDULED): String = "home?tab=${tab.name}"
+    fun home(tab: HomeTab = HomeTab.HOME): String = "home?tab=${tab.name}"
     fun selectRecipientsCreate(): String = "select_recipients?mode=${RecipientSelectionMode.CREATE.name}"
     fun selectRecipientsEdit(): String = "select_recipients?mode=${RecipientSelectionMode.EDIT.name}"
     fun composeNew(): String = "compose?messageId=-1&duplicate=false&fromPicker=false"
@@ -149,12 +149,12 @@ fun AutoTextNavHost(
             arguments = listOf(
                 navArgument("tab") {
                     type = NavType.StringType
-                    defaultValue = HomeTab.SCHEDULED.name
+                    defaultValue = HomeTab.HOME.name
                 },
             ),
         ) { backStackEntry ->
             val tabName = backStackEntry.arguments?.getString("tab").orEmpty()
-            val initialTab = runCatching { HomeTab.valueOf(tabName) }.getOrDefault(HomeTab.SCHEDULED)
+            val initialTab = runCatching { HomeTab.valueOf(tabName) }.getOrDefault(HomeTab.HOME)
             HomeScreen(
                 initialTab = initialTab,
                 onNewMessage = { navController.navigate(Routes.selectRecipientsCreate()) },

@@ -67,10 +67,14 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `bottom bar tab order places history second`() {
+    fun `bottom bar and scheduled sub-tab orders match design`() {
         assertEquals(
-            listOf(HomeTab.SCHEDULED, HomeTab.HISTORY, HomeTab.CALENDAR, HomeTab.GROUPS),
+            listOf(HomeTab.HOME, HomeTab.SCHEDULED, HomeTab.CALENDAR, HomeTab.GROUPS),
             HomeTab.entries,
+        )
+        assertEquals(
+            listOf(ScheduledSubTab.PENDING, ScheduledSubTab.HISTORY),
+            ScheduledSubTab.entries,
         )
     }
 
@@ -83,17 +87,45 @@ class HomeViewModelTest {
             val initial = awaitItem()
             assertFalse(initial.isLoading)
             assertFalse(initial.accessibilityEnabled)
+            assertEquals(HomeTab.HOME, initial.selectedTab)
+            assertEquals(ScheduledSubTab.PENDING, initial.selectedScheduledSubTab)
             assertEquals(listOf(sample), initial.messages)
 
             vm.selectTab(HomeTab.GROUPS)
             assertEquals(HomeTab.GROUPS, awaitItem().selectedTab)
 
-            vm.selectTab(HomeTab.HISTORY)
-            assertEquals(HomeTab.HISTORY, awaitItem().selectedTab)
+            vm.selectTab(HomeTab.SCHEDULED)
+            assertEquals(HomeTab.SCHEDULED, awaitItem().selectedTab)
 
             capabilities.accessibilityEnabled = true
             vm.refreshCapabilities()
             assertTrue(awaitItem().accessibilityEnabled)
+        }
+    }
+
+    @Test
+    fun `scheduled sub-tab selection persists across bottom-bar tab switches`() = runTest {
+        val vm = createViewModel()
+
+        vm.uiState.test {
+            val initial = awaitItem()
+            assertEquals(ScheduledSubTab.PENDING, initial.selectedScheduledSubTab)
+
+            vm.selectTab(HomeTab.SCHEDULED)
+            assertEquals(HomeTab.SCHEDULED, awaitItem().selectedTab)
+
+            vm.selectScheduledSubTab(ScheduledSubTab.HISTORY)
+            assertEquals(ScheduledSubTab.HISTORY, awaitItem().selectedScheduledSubTab)
+
+            vm.selectTab(HomeTab.CALENDAR)
+            val onCalendar = awaitItem()
+            assertEquals(HomeTab.CALENDAR, onCalendar.selectedTab)
+            assertEquals(ScheduledSubTab.HISTORY, onCalendar.selectedScheduledSubTab)
+
+            vm.selectTab(HomeTab.SCHEDULED)
+            val backOnScheduled = awaitItem()
+            assertEquals(HomeTab.SCHEDULED, backOnScheduled.selectedTab)
+            assertEquals(ScheduledSubTab.HISTORY, backOnScheduled.selectedScheduledSubTab)
         }
     }
 
