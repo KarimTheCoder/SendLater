@@ -22,7 +22,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Groups
@@ -231,7 +231,7 @@ fun HomeScreenContent(
         floatingActionButton = {
             FloatingActionButton(onClick = onNewMessage) {
                 Icon(
-                    imageVector = Icons.Filled.Add,
+                    imageVector = Icons.AutoMirrored.Filled.Message,
                     contentDescription = stringResource(R.string.home_new_message_cd),
                 )
             }

@@ -103,7 +103,7 @@
     <string name="home_banner_exact_off">Exact alarms are off. Messages may arrive a few minutes late.</string>
     <string name="home_banner_fix">Fix setup</string>
     <string name="home_empty_scheduled_title">No scheduled messages</string>
-    <string name="home_empty_scheduled_body">Tap the + button to schedule a WhatsApp, Telegram, or Messenger text.</string>
+    <string name="home_empty_scheduled_body">Tap the message button to schedule a WhatsApp, Telegram, or Messenger text.</string>
     <string name="home_empty_history_title">No send history yet</string>
     <string name="home_empty_history_body">Completed and missed deliveries will appear here.</string>
     <string name="home_pause_cd">Pause schedule</string>
