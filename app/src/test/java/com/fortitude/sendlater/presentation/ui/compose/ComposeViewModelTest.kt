@@ -178,7 +178,7 @@ class ComposeViewModelTest {
     }
 
     @Test
-    fun `selecting groups, excluding members, switching platforms, and batch adding contacts deduplicate on save`() = runTest {
+    fun `selecting groups, excluding members, and splitting across platforms deduplicate on save`() = runTest {
         val createdAt = Instant.parse("2026-12-01T00:00:00Z")
         val familyId = groupRepo.upsertGroup(PeopleGroup(name = "Family", icon = GroupIcon.FAMILY, color = GroupColor.CORAL, createdAt = createdAt))
         val momId = groupRepo.upsertPerson(Person(displayName = "Mom", phoneNumber = "+8801712345678", messengerHandle = "mom.fb", createdAt = createdAt))
@@ -186,39 +186,103 @@ class ComposeViewModelTest {
         val sisId = groupRepo.upsertPerson(Person(displayName = "Sis", phoneNumber = "+8801755556666", messengerHandle = "sis.fb", createdAt = createdAt))
         groupRepo.addMembersToGroup(familyId, listOf(momId, dadId, sisId))
 
-        val vm = createViewModel()
+        val multiCaps = FakeSystemCapabilities(installed = setOf(Platform.WHATSAPP, Platform.TELEGRAM, Platform.MESSENGER))
+        val vm = createViewModel(caps = multiCaps)
+        val momLocal = Recipient("01712345678", "Mom Local")
+        val friend = Recipient("+15550001111", "Friend")
         vm.addRecipients(
             listOf(
-                Recipient("01712345678", "Mom Local"),
+                momLocal,
                 Recipient("01712-345-678", "Duplicate"),
-                Recipient("+15550001111", "Friend"),
+                friend,
             ),
         )
         assertEquals(2, vm.uiState.value.recipients.size)
 
-        vm.selectPlatform(Platform.WHATSAPP)
         vm.applySelectedGroups(listOf(familyId))
-        // Excluded Dad; Mom Local duplicates Mom (+8801712345678) so resolvedRecipients = Mom Local, Friend, Sis
+        // Exclude Dad; move Sis to Messenger.
         vm.toggleGroupMemberExcluded(familyId, dadId)
-        assertEquals(2, vm.uiState.value.selectedGroupSummaries.single().includedCount)
+        vm.setPersonPlatform(sisId, Platform.MESSENGER)
+
+        val summary = vm.uiState.value.selectedGroupSummaries.single()
+        assertEquals(2, summary.includedCount)
+        assertEquals(listOf(Platform.WHATSAPP, Platform.MESSENGER), summary.activePlatforms)
         assertEquals(3, vm.uiState.value.resolvedRecipients.size)
 
-        // Switching to Messenger skips phone-only Dad (1) and marks +15550001111 incompatible (1).
-        vm.selectPlatform(Platform.MESSENGER)
-        assertEquals(1, vm.uiState.value.skippedGroupMemberCount)
-        assertEquals(1, vm.uiState.value.incompatibleDirectCount)
-        assertEquals(2, vm.uiState.value.totalSkippedCount)
-        assertEquals(2, vm.uiState.value.selectedGroupSummaries.single().eligibleCount)
-
-        // Back to WhatsApp and save -> expands into individual + group members deduplicated.
-        vm.selectPlatform(Platform.WHATSAPP)
         vm.updateText("Family dinner tonight!")
         vm.events.test {
             vm.save()
             val savedEvent = awaitItem() as ComposeEvent.Saved
-            val saved = repo.get(savedEvent.id)!!
-            assertEquals(3, saved.recipients.size)
-            assertEquals(listOf("01712345678", "+15550001111", "+8801755556666"), saved.recipients.map { it.address })
+            assertEquals(2, savedEvent.savedIds.size)
+            val savedMessages = savedEvent.savedIds.map { repo.get(it)!! }
+            val waMsg = savedMessages.first { it.platform == Platform.WHATSAPP }
+            val msMsg = savedMessages.first { it.platform == Platform.MESSENGER }
+            assertEquals(listOf("01712345678", "+15550001111"), waMsg.recipients.map { it.address })
+            assertEquals(listOf("sis.fb"), msMsg.recipients.map { it.address })
+            assertTrue(savedEvent.savedIds.all { scheduler.alarms.containsKey(it) })
+        }
+    }
+
+    @Test
+    fun `atomic validation fails without saving any platform bucket when text is blank`() = runTest {
+        val createdAt = Instant.parse("2026-12-01T00:00:00Z")
+        val momId = groupRepo.upsertPerson(Person(displayName = "Mom", phoneNumber = "+8801712345678", createdAt = createdAt))
+        val alexId = groupRepo.upsertPerson(Person(displayName = "Alex", messengerHandle = "alex.fb", createdAt = createdAt))
+        val multiCaps = FakeSystemCapabilities(installed = setOf(Platform.WHATSAPP, Platform.MESSENGER))
+        handoff.putInitialForCompose(RecipientSelection(selectedPersonIds = listOf(momId, alexId)))
+        val vm = createViewModel(SavedStateHandle(mapOf("fromPicker" to true)), caps = multiCaps)
+        assertEquals(listOf(Platform.WHATSAPP, Platform.MESSENGER), vm.uiState.value.activePlatforms)
+
+        vm.save()
+        assertTrue(ValidationError.EMPTY_TEXT in vm.uiState.value.validationErrors)
+        assertTrue(repo.getAll().isEmpty())
+        assertTrue(scheduler.alarms.isEmpty())
+    }
+
+    @Test
+    fun `editing existing WhatsApp message and adding Messenger recipient updates original ID and creates new message`() = runTest {
+        val createdAt = Instant.parse("2026-12-01T00:00:00Z")
+        val existingId = repo.upsert(
+            com.fortitude.sendlater.domain.model.ScheduledMessage(
+                platform = Platform.WHATSAPP,
+                recipients = listOf(Recipient("+15551112222", "Mom")),
+                text = "Original text",
+                anchor = LocalDateTime.parse("2026-12-10T09:00"),
+                zoneId = zone,
+                recurrence = Recurrence.None,
+                nextFireAt = LocalDateTime.parse("2026-12-10T09:00").atZone(zone).toInstant(),
+                status = com.fortitude.sendlater.domain.model.MessageStatus.SCHEDULED,
+                askBeforeSend = false,
+                createdAt = createdAt,
+            ),
+        )
+        val alexId = groupRepo.upsertPerson(Person(displayName = "Alex", messengerHandle = "alex.fb", createdAt = createdAt))
+        val multiCaps = FakeSystemCapabilities(installed = setOf(Platform.WHATSAPP, Platform.MESSENGER))
+        val vm = createViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("messageId" to existingId, "duplicate" to false)),
+            caps = multiCaps,
+        )
+        vm.applyRecipientSelection(
+            RecipientSelection(
+                directRecipients = listOf(Recipient("+15551112222", "Mom")),
+                selectedPersonIds = listOf(alexId),
+            ),
+        )
+        vm.updateText("Updated text")
+
+        vm.events.test {
+            vm.save()
+            val savedEvent = awaitItem() as ComposeEvent.Saved
+            assertEquals(2, savedEvent.savedIds.size)
+            assertTrue(existingId in savedEvent.savedIds)
+            val updatedOriginal = repo.get(existingId)!!
+            assertEquals(Platform.WHATSAPP, updatedOriginal.platform)
+            assertEquals("Updated text", updatedOriginal.text)
+            val newId = savedEvent.savedIds.first { it != existingId }
+            val createdMessenger = repo.get(newId)!!
+            assertEquals(Platform.MESSENGER, createdMessenger.platform)
+            assertEquals(listOf(Recipient("alex.fb", "Alex")), createdMessenger.recipients)
+            assertEquals("Updated text", createdMessenger.text)
         }
     }
 
@@ -259,7 +323,7 @@ class ComposeViewModelTest {
     }
 
     @Test
-    fun `fromPicker consumes handoff, smart-defaults platform, and switches saved person channels dynamically`() = runTest {
+    fun `fromPicker consumes handoff, assigns per-recipient default apps, and switches person channels dynamically`() = runTest {
         val createdAt = Instant.parse("2026-12-01T00:00:00Z")
         val samId = groupRepo.upsertPerson(
             Person(
@@ -278,7 +342,6 @@ class ComposeViewModelTest {
             ),
         )
 
-        // Direct @handle defaults to Telegram even when WhatsApp is also installed.
         val multiCaps = FakeSystemCapabilities(installed = setOf(Platform.WHATSAPP, Platform.TELEGRAM))
         handoff.putInitialForCompose(
             RecipientSelection(directRecipients = listOf(Recipient("@alice_dev"))),
@@ -287,7 +350,7 @@ class ComposeViewModelTest {
             savedStateHandle = SavedStateHandle(mapOf("fromPicker" to true)),
             caps = multiCaps,
         )
-        assertEquals(Platform.TELEGRAM, handleVm.uiState.value.platform)
+        assertEquals(listOf(Platform.TELEGRAM), handleVm.uiState.value.activePlatforms)
 
         // Messenger-only person defaults to Messenger even if Messenger isn't in installed set.
         handoff.putInitialForCompose(
@@ -297,9 +360,9 @@ class ComposeViewModelTest {
             savedStateHandle = SavedStateHandle(mapOf("fromPicker" to true)),
             caps = multiCaps,
         )
-        assertEquals(Platform.MESSENGER, messengerVm.uiState.value.platform)
+        assertEquals(listOf(Platform.MESSENGER), messengerVm.uiState.value.activePlatforms)
 
-        // Multi-channel Saved Person switches target address dynamically per platform.
+        // Multi-channel Saved Person switches target address dynamically per chosen app.
         handoff.putInitialForCompose(
             RecipientSelection(selectedPersonIds = listOf(samId, alexId)),
         )
@@ -307,18 +370,22 @@ class ComposeViewModelTest {
             savedStateHandle = SavedStateHandle(mapOf("fromPicker" to true)),
             caps = multiCaps,
         )
-        dynamicVm.selectPlatform(Platform.WHATSAPP)
-        assertEquals(listOf(Recipient("+15552223333", "Sam")), dynamicVm.uiState.value.resolvedRecipients)
-        assertEquals(1, dynamicVm.uiState.value.incompatibleDirectCount)
-        assertFalse(dynamicVm.uiState.value.resolvedPeople[1].isCompatible)
+        assertEquals(listOf(Platform.WHATSAPP, Platform.MESSENGER), dynamicVm.uiState.value.activePlatforms)
+        assertEquals(
+            listOf(Recipient("+15552223333", "Sam")),
+            dynamicVm.uiState.value.recipientsByPlatform[Platform.WHATSAPP],
+        )
 
-        dynamicVm.selectPlatform(Platform.TELEGRAM)
-        assertEquals(listOf(Recipient("@sam_tg", "Sam")), dynamicVm.uiState.value.resolvedRecipients)
+        dynamicVm.setPersonPlatform(samId, Platform.TELEGRAM)
+        assertEquals(
+            listOf(Recipient("@sam_tg", "Sam")),
+            dynamicVm.uiState.value.recipientsByPlatform[Platform.TELEGRAM],
+        )
 
-        dynamicVm.selectPlatform(Platform.MESSENGER)
+        dynamicVm.setPersonPlatform(samId, Platform.MESSENGER)
         assertEquals(
             listOf(Recipient("sam.fb", "Sam"), Recipient("alex.fb", "Alex")),
-            dynamicVm.uiState.value.resolvedRecipients,
+            dynamicVm.uiState.value.recipientsByPlatform[Platform.MESSENGER],
         )
         assertEquals(0, dynamicVm.uiState.value.totalSkippedCount)
     }
@@ -326,11 +393,10 @@ class ComposeViewModelTest {
     @Test
     fun `saving with only incompatible recipients reports INVALID_RECIPIENT instead of NO_RECIPIENTS`() = runTest {
         handoff.putInitialForCompose(
-            RecipientSelection(directRecipients = listOf(Recipient("+15551234567", "Bob"))),
+            RecipientSelection(directRecipients = listOf(Recipient("!!", "Bad"))),
         )
         val vm = createViewModel(SavedStateHandle(mapOf("fromPicker" to true)))
-        vm.selectPlatform(Platform.MESSENGER)
-        vm.updateText("Hey Bob!")
+        vm.updateText("Hey!")
         vm.save()
 
         val errors = vm.uiState.value.validationErrors
@@ -339,15 +405,17 @@ class ComposeViewModelTest {
     }
 
     @Test
-    fun `stageCurrentSelectionForEdit and applyRecipientSelection preserve draft text, schedule, and platform`() = runTest {
+    fun `stageCurrentSelectionForEdit and applyRecipientSelection preserve draft text, schedule, and platform overrides`() = runTest {
         val createdAt = Instant.parse("2026-12-01T00:00:00Z")
-        val momId = groupRepo.upsertPerson(Person(displayName = "Mom", phoneNumber = "+8801712345678", createdAt = createdAt))
+        val momId = groupRepo.upsertPerson(Person(displayName = "Mom", phoneNumber = "+8801712345678", telegramHandle = "@mom_tg", createdAt = createdAt))
 
+        val friend = Recipient("+15550001111", "Friend")
         handoff.putInitialForCompose(
-            RecipientSelection(directRecipients = listOf(Recipient("+15550001111", "Friend"))),
+            RecipientSelection(directRecipients = listOf(friend), selectedPersonIds = listOf(momId)),
         )
         val vm = createViewModel(SavedStateHandle(mapOf("fromPicker" to true)))
-        vm.selectPlatform(Platform.TELEGRAM)
+        vm.setRecipientPlatform(friend, Platform.WHATSAPP_BUSINESS)
+        vm.setPersonPlatform(momId, Platform.TELEGRAM)
         vm.updateText("Keep this draft")
         vm.setDate(LocalDate.of(2026, 12, 20))
         vm.selectRecurrence(RecurrenceOption.MONTHLY)
@@ -355,21 +423,96 @@ class ComposeViewModelTest {
 
         vm.stageCurrentSelectionForEdit()
         val staged = handoff.consumeInitialForEdit()!!
-        assertEquals(listOf(Recipient("+15550001111", "Friend")), staged.directRecipients)
+        assertEquals(listOf(friend), staged.directRecipients)
 
         vm.applyRecipientSelection(
             RecipientSelection(
-                directRecipients = listOf(Recipient("+15550001111", "Friend")),
+                directRecipients = listOf(friend),
                 selectedPersonIds = listOf(momId),
             ),
         )
 
         val state = vm.uiState.value
-        assertEquals(Platform.TELEGRAM, state.platform)
+        assertEquals(Platform.WHATSAPP_BUSINESS, state.resolvedIndividuals.single().platform)
+        assertEquals(Platform.TELEGRAM, state.resolvedPeople.single().platform)
         assertEquals("Keep this draft", state.text)
         assertEquals(LocalDate.of(2026, 12, 20), state.scheduledAt.toLocalDate())
         assertEquals(RecurrenceOption.MONTHLY, state.recurrenceOption)
         assertTrue(state.askBeforeSend)
         assertEquals(2, state.resolvedRecipients.size)
+    }
+
+    @Test
+    fun `fromPicker preserves individualPlatforms, personPlatforms, and excludedMembersByGroup from handoff`() = runTest {
+        val createdAt = Instant.parse("2026-12-01T00:00:00Z")
+        val familyId = groupRepo.upsertGroup(PeopleGroup(name = "Family", icon = GroupIcon.FAMILY, color = GroupColor.CORAL, createdAt = createdAt))
+        val momId = groupRepo.upsertPerson(Person(displayName = "Mom", phoneNumber = "+8801712345678", telegramHandle = "@mom_tg", createdAt = createdAt))
+        val dadId = groupRepo.upsertPerson(Person(displayName = "Dad", phoneNumber = "+8801799998888", createdAt = createdAt))
+        groupRepo.addMembersToGroup(familyId, listOf(momId, dadId))
+
+        val direct = Recipient("alice.fb", "Alice")
+        val directKey = resolveRecipients.recipientDedupKey(direct)
+        handoff.putInitialForCompose(
+            RecipientSelection(
+                directRecipients = listOf(direct),
+                selectedPersonIds = emptyList(),
+                selectedGroupIds = listOf(familyId),
+                individualPlatforms = mapOf(directKey to setOf(Platform.MESSENGER)),
+                personPlatforms = mapOf(momId to setOf(Platform.TELEGRAM)),
+                excludedMembersByGroup = mapOf(familyId to setOf(dadId)),
+            ),
+        )
+        val multiCaps = FakeSystemCapabilities(installed = setOf(Platform.WHATSAPP, Platform.TELEGRAM, Platform.MESSENGER))
+        val vm = createViewModel(SavedStateHandle(mapOf("fromPicker" to true)), caps = multiCaps)
+
+        val state = vm.uiState.value
+        assertEquals(listOf(Platform.TELEGRAM, Platform.MESSENGER), state.activePlatforms)
+        assertEquals(listOf(Recipient("@mom_tg", "Mom")), state.recipientsByPlatform[Platform.TELEGRAM])
+        assertEquals(listOf(direct), state.recipientsByPlatform[Platform.MESSENGER])
+        assertEquals(1, state.selectedGroupSummaries.single().includedCount)
+        assertEquals(setOf(dadId), state.excludedMembersByGroup[familyId])
+    }
+
+    @Test
+    fun `togglePersonPlatform and toggleRecipientPlatform add second platform, keep at least one, and save separate buckets`() = runTest {
+        val createdAt = Instant.parse("2026-12-01T00:00:00Z")
+        val samId = groupRepo.upsertPerson(
+            Person(
+                displayName = "Sam",
+                phoneNumber = "+15552223333",
+                telegramHandle = "@sam_tg",
+                createdAt = createdAt,
+            ),
+        )
+        val friend = Recipient("+15559990000", "Friend")
+        val multiCaps = FakeSystemCapabilities(installed = setOf(Platform.WHATSAPP, Platform.TELEGRAM))
+        handoff.putInitialForCompose(
+            RecipientSelection(
+                directRecipients = listOf(friend),
+                selectedPersonIds = listOf(samId),
+            ),
+        )
+        val vm = createViewModel(SavedStateHandle(mapOf("fromPicker" to true)), caps = multiCaps)
+        assertEquals(listOf(Platform.WHATSAPP), vm.uiState.value.resolvedPeople.single().platforms)
+
+        // Cannot remove the last remaining platform.
+        vm.togglePersonPlatform(samId, Platform.WHATSAPP)
+        assertEquals(listOf(Platform.WHATSAPP), vm.uiState.value.resolvedPeople.single().platforms)
+
+        // Toggle Telegram ON for Sam and Friend.
+        vm.togglePersonPlatform(samId, Platform.TELEGRAM)
+        vm.toggleRecipientPlatform(friend, Platform.TELEGRAM)
+        assertEquals(listOf(Platform.WHATSAPP, Platform.TELEGRAM), vm.uiState.value.resolvedPeople.single().platforms)
+        assertEquals(listOf(Platform.WHATSAPP, Platform.TELEGRAM), vm.uiState.value.resolvedIndividuals.single().platforms)
+
+        vm.updateText("Multi-platform hello")
+        vm.events.test {
+            vm.save()
+            val savedEvent = awaitItem() as ComposeEvent.Saved
+            assertEquals(2, savedEvent.savedIds.size)
+            val savedMessages = savedEvent.savedIds.map { repo.get(it)!! }
+            assertEquals(2, savedMessages.first { it.platform == Platform.WHATSAPP }.recipients.size)
+            assertEquals(2, savedMessages.first { it.platform == Platform.TELEGRAM }.recipients.size)
+        }
     }
 }

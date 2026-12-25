@@ -7,13 +7,19 @@ import com.fortitude.sendlater.domain.model.ValidationError
 import com.fortitude.sendlater.domain.repository.MessageRepository
 import com.fortitude.sendlater.domain.scheduler.MessageScheduler
 import com.fortitude.sendlater.domain.time.TimeProvider
+import java.time.Instant
 
 sealed interface SaveResult {
     data class Success(val id: Long) : SaveResult
     data class Invalid(val errors: Set<ValidationError>) : SaveResult
 }
 
-/** Creates or updates a scheduled message and (re)arms its alarm. */
+sealed interface SaveBatchResult {
+    data class Success(val ids: List<Long>) : SaveBatchResult
+    data class Invalid(val errors: Set<ValidationError>) : SaveBatchResult
+}
+
+/** Creates or updates a scheduled message (or batch split by platform) and (re)arms alarms. */
 class SaveScheduledMessage(
     private val repository: MessageRepository,
     private val scheduler: MessageScheduler,
@@ -24,7 +30,22 @@ class SaveScheduledMessage(
         val now = time.now()
         val errors = validate(draft, now)
         if (errors.isNotEmpty()) return SaveResult.Invalid(errors)
+        return SaveResult.Success(persistDraft(draft, now))
+    }
 
+    /** Validates all drafts atomically against a single timestamp before saving and scheduling any. */
+    suspend fun saveAll(drafts: List<MessageDraft>): SaveBatchResult {
+        if (drafts.isEmpty()) return SaveBatchResult.Invalid(setOf(ValidationError.NO_RECIPIENTS))
+        val now = time.now()
+        val errors = buildSet {
+            drafts.forEach { addAll(validate(it, now)) }
+        }
+        if (errors.isNotEmpty()) return SaveBatchResult.Invalid(errors)
+        val ids = drafts.map { persistDraft(it, now) }
+        return SaveBatchResult.Success(ids)
+    }
+
+    private suspend fun persistDraft(draft: MessageDraft, now: Instant): Long {
         val existing = draft.id?.let { repository.get(it) }
         val fireAt = draft.scheduledAt.atZone(draft.zoneId).toInstant()
         val message = ScheduledMessage(
@@ -44,6 +65,6 @@ class SaveScheduledMessage(
         )
         val id = repository.upsert(message)
         scheduler.schedule(id, fireAt)
-        return SaveResult.Success(id)
+        return id
     }
 }

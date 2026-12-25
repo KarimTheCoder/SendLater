@@ -22,7 +22,7 @@ import com.fortitude.sendlater.domain.usecase.ObservePeopleWithGroups
 import com.fortitude.sendlater.domain.usecase.ResolveComposeRecipients
 import com.fortitude.sendlater.domain.usecase.ResolvedIndividualRecipient
 import com.fortitude.sendlater.domain.usecase.ResolvedSelectedPerson
-import com.fortitude.sendlater.domain.usecase.SaveResult
+import com.fortitude.sendlater.domain.usecase.SaveBatchResult
 import com.fortitude.sendlater.domain.usecase.SaveScheduledMessage
 import com.fortitude.sendlater.domain.usecase.SelectedGroupSummary
 import com.fortitude.sendlater.presentation.ui.recipients.RecipientSelection
@@ -52,13 +52,13 @@ enum class RecurrenceOption {
 }
 
 sealed interface ComposeEvent {
-    data class Saved(val id: Long) : ComposeEvent
+    data class Saved(val id: Long, val savedIds: List<Long> = listOf(id)) : ComposeEvent
 }
 
 data class ComposeUiState(
     val editingId: Long? = null,
+    val editingOriginalPlatform: Platform? = null,
     val isLoaded: Boolean = false,
-    val platform: Platform = Platform.WHATSAPP,
     val installedPlatforms: Set<Platform> = emptySet(),
     val recipients: List<Recipient> = emptyList(),
     val selectedPersonIds: List<Long> = emptyList(),
@@ -66,9 +66,14 @@ data class ComposeUiState(
     val savedPeople: List<Person> = emptyList(),
     val selectedGroupIds: List<Long> = emptyList(),
     val excludedMembersByGroup: Map<Long, Set<Long>> = emptyMap(),
+    val individualPlatforms: Map<String, Set<Platform>> = emptyMap(),
+    val personPlatforms: Map<Long, Set<Platform>> = emptyMap(),
+    val groupPlatforms: Map<Long, Set<Platform>> = emptyMap(),
     val selectedGroupSummaries: List<SelectedGroupSummary> = emptyList(),
     val resolvedIndividuals: List<ResolvedIndividualRecipient> = emptyList(),
     val resolvedPeople: List<ResolvedSelectedPerson> = emptyList(),
+    val recipientsByPlatform: Map<Platform, List<Recipient>> = emptyMap(),
+    val activePlatforms: List<Platform> = emptyList(),
     val resolvedRecipients: List<Recipient> = emptyList(),
     val skippedGroupMemberCount: Int = 0,
     val incompatibleDirectCount: Int = 0,
@@ -116,11 +121,6 @@ class ComposeViewModel @Inject constructor(
     private val prefillPersonName: String = savedStateHandle.get<String>("personName").orEmpty()
     private val prefillRelationshipRaw: String = savedStateHandle.get<String>("relationship").orEmpty()
 
-    private var userSelectedPlatform = false
-    private var pendingSmartPlatform = false
-    private var groupsLoaded = false
-    private var peopleLoaded = false
-
     private val _uiState = MutableStateFlow(initialState())
     val uiState: StateFlow<ComposeUiState> = _uiState.asStateFlow()
 
@@ -130,7 +130,6 @@ class ComposeViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             observeGroupsWithMembers().collect { groups ->
-                groupsLoaded = true
                 val validIds = groups.mapTo(hashSetOf()) { it.group.id }
                 _uiState.update { state ->
                     val prunedIds = state.selectedGroupIds.filter { it in validIds }
@@ -140,13 +139,12 @@ class ComposeViewModel @Inject constructor(
                         selectedGroupIds = prunedIds,
                         excludedMembersByGroup = prunedExcluded,
                     )
-                    recomputeRecipients(maybeApplySmartPlatform(updated))
+                    recomputeRecipients(updated)
                 }
             }
         }
         viewModelScope.launch {
             observePeopleWithGroups().collect { peopleWithGroups ->
-                peopleLoaded = true
                 val people = peopleWithGroups.map { it.person }
                 val validPersonIds = people.mapTo(hashSetOf()) { it.id }
                 _uiState.update { state ->
@@ -155,7 +153,7 @@ class ComposeViewModel @Inject constructor(
                         savedPeople = people,
                         selectedPersonIds = prunedPersonIds,
                     )
-                    recomputeRecipients(maybeApplySmartPlatform(updated))
+                    recomputeRecipients(updated)
                 }
             }
         }
@@ -170,13 +168,17 @@ class ComposeViewModel @Inject constructor(
                         existing.anchor
                     }
                     val (option, days) = existing.recurrence.toOption(initialTime.dayOfWeek)
+                    val seededIndividualPlatforms = existing.recipients.associate {
+                        resolveComposeRecipients.recipientDedupKey(it) to setOf(existing.platform)
+                    }
                     _uiState.update { state ->
                         recomputeRecipients(
                             state.copy(
                                 editingId = if (duplicate) null else existing.id,
+                                editingOriginalPlatform = if (duplicate) null else existing.platform,
                                 isLoaded = true,
-                                platform = existing.platform,
                                 recipients = existing.recipients,
+                                individualPlatforms = seededIndividualPlatforms,
                                 text = existing.text,
                                 scheduledAt = initialTime,
                                 zoneId = existing.zoneId,
@@ -197,32 +199,21 @@ class ComposeViewModel @Inject constructor(
         val zone = time.zone()
         val nowLocal = time.now().atZone(zone).toLocalDateTime().withSecond(0).withNano(0)
         val installed = capabilities.installedPlatforms()
-        val defaultPlatform = Platform.entries.firstOrNull { it in installed } ?: Platform.WHATSAPP
 
         if (fromPicker && messageId <= 0L) {
             val selection = handoff.consumeInitialForCompose() ?: RecipientSelection()
             val defaultTime = nowLocal.plusMinutes(15)
-            val needsDeferredSmartPlatform =
-                selection.selectedPersonIds.isNotEmpty() || selection.selectedGroupIds.isNotEmpty()
-            pendingSmartPlatform = needsDeferredSmartPlatform
-            val resolvedPlatform = if (!needsDeferredSmartPlatform && selection.directRecipients.isNotEmpty()) {
-                resolveComposeRecipients.suggestPlatform(
-                    installedPlatforms = installed,
-                    individualRecipients = selection.directRecipients,
-                    selectedPeople = emptyList(),
-                    selectedGroups = emptyList(),
-                )
-            } else {
-                defaultPlatform
-            }
             return recomputeRecipients(
                 ComposeUiState(
                     isLoaded = true,
-                    platform = resolvedPlatform,
                     installedPlatforms = installed,
                     recipients = selection.directRecipients,
                     selectedPersonIds = selection.selectedPersonIds,
                     selectedGroupIds = selection.selectedGroupIds,
+                    individualPlatforms = selection.individualPlatforms,
+                    personPlatforms = selection.personPlatforms,
+                    groupPlatforms = selection.groupPlatforms,
+                    excludedMembersByGroup = selection.excludedMembersByGroup,
                     scheduledAt = defaultTime,
                     zoneId = zone,
                     weeklyDays = setOf(defaultTime.dayOfWeek),
@@ -251,7 +242,6 @@ class ComposeViewModel @Inject constructor(
             return recomputeRecipients(
                 ComposeUiState(
                     isLoaded = true,
-                    platform = defaultPlatform,
                     installedPlatforms = installed,
                     recipients = recipients,
                     text = defaultTemplate.text,
@@ -271,7 +261,6 @@ class ComposeViewModel @Inject constructor(
         val defaultTime = nowLocal.plusMinutes(15)
         return ComposeUiState(
             isLoaded = messageId <= 0L,
-            platform = defaultPlatform,
             installedPlatforms = installed,
             scheduledAt = defaultTime,
             zoneId = zone,
@@ -279,32 +268,83 @@ class ComposeViewModel @Inject constructor(
         )
     }
 
-    private fun maybeApplySmartPlatform(state: ComposeUiState): ComposeUiState {
-        if (!pendingSmartPlatform || userSelectedPlatform || !groupsLoaded || !peopleLoaded) {
-            return state
-        }
-        pendingSmartPlatform = false
-        val groupsById = state.availableGroups.associateBy { it.group.id }
-        val peopleById = state.savedPeople.associateBy { it.id }
-        val suggested = resolveComposeRecipients.suggestPlatform(
-            installedPlatforms = state.installedPlatforms,
-            individualRecipients = state.recipients,
-            selectedPeople = state.selectedPersonIds.mapNotNull { peopleById[it] },
-            selectedGroups = state.selectedGroupIds.mapNotNull { groupsById[it] },
-        )
-        return state.copy(platform = suggested)
-    }
-
-    fun selectPlatform(platform: Platform) {
-        userSelectedPlatform = true
-        pendingSmartPlatform = false
+    fun setRecipientPlatform(recipient: Recipient, platform: Platform) {
+        val key = resolveComposeRecipients.recipientDedupKey(recipient)
         _uiState.update { state ->
             recomputeRecipients(
                 state.copy(
-                    platform = platform,
+                    individualPlatforms = state.individualPlatforms + (key to setOf(platform)),
                     validationErrors = state.validationErrors - ValidationError.INVALID_RECIPIENT - ValidationError.NO_RECIPIENTS,
                 ),
             )
+        }
+    }
+
+    fun toggleRecipientPlatform(recipient: Recipient, platform: Platform) {
+        val key = resolveComposeRecipients.recipientDedupKey(recipient)
+        _uiState.update { state ->
+            val current = state.resolvedIndividuals
+                .firstOrNull { resolveComposeRecipients.recipientDedupKey(it.recipient) == key }
+                ?.platforms
+                ?.toSet()
+                ?: state.individualPlatforms[key].orEmpty()
+            val updated = if (platform in current) {
+                if (current.size > 1) current - platform else current
+            } else {
+                current + platform
+            }
+            if (updated == current) {
+                state
+            } else {
+                recomputeRecipients(
+                    state.copy(
+                        individualPlatforms = state.individualPlatforms + (key to updated),
+                        validationErrors = state.validationErrors - ValidationError.INVALID_RECIPIENT - ValidationError.NO_RECIPIENTS,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun setPersonPlatform(personId: Long, platform: Platform) {
+        _uiState.update { state ->
+            recomputeRecipients(
+                state.copy(
+                    personPlatforms = state.personPlatforms + (personId to setOf(platform)),
+                    validationErrors = state.validationErrors - ValidationError.INVALID_RECIPIENT - ValidationError.NO_RECIPIENTS,
+                ),
+            )
+        }
+    }
+
+    fun togglePersonPlatform(personId: Long, platform: Platform) {
+        _uiState.update { state ->
+            val current = state.resolvedPeople
+                .firstOrNull { it.person.id == personId }
+                ?.platforms
+                ?.toSet()
+                ?: state.selectedGroupSummaries
+                    .asSequence()
+                    .flatMap { it.members.asSequence() }
+                    .firstOrNull { it.person.id == personId }
+                    ?.platforms
+                    ?.toSet()
+                ?: state.personPlatforms[personId].orEmpty()
+            val updated = if (platform in current) {
+                if (current.size > 1) current - platform else current
+            } else {
+                current + platform
+            }
+            if (updated == current) {
+                state
+            } else {
+                recomputeRecipients(
+                    state.copy(
+                        personPlatforms = state.personPlatforms + (personId to updated),
+                        validationErrors = state.validationErrors - ValidationError.INVALID_RECIPIENT - ValidationError.NO_RECIPIENTS,
+                    ),
+                )
+            }
         }
     }
 
@@ -315,6 +355,10 @@ class ComposeViewModel @Inject constructor(
                 directRecipients = state.recipients,
                 selectedPersonIds = state.selectedPersonIds,
                 selectedGroupIds = state.selectedGroupIds,
+                individualPlatforms = state.individualPlatforms,
+                personPlatforms = state.personPlatforms,
+                groupPlatforms = state.groupPlatforms,
+                excludedMembersByGroup = state.excludedMembersByGroup,
             ),
         )
     }
@@ -340,7 +384,12 @@ class ComposeViewModel @Inject constructor(
                     recipients = deduplicateRecipients(selection.directRecipients),
                     selectedPersonIds = cleanPersonIds.distinct(),
                     selectedGroupIds = cleanGroupIds.distinct(),
-                    excludedMembersByGroup = state.excludedMembersByGroup.filterKeys { it in cleanGroupIds },
+                    individualPlatforms = state.individualPlatforms + selection.individualPlatforms,
+                    personPlatforms = state.personPlatforms + selection.personPlatforms,
+                    groupPlatforms = (state.groupPlatforms + selection.groupPlatforms)
+                        .filterKeys { it in cleanGroupIds },
+                    excludedMembersByGroup = (state.excludedMembersByGroup + selection.excludedMembersByGroup)
+                        .filterKeys { it in cleanGroupIds },
                     validationErrors = state.validationErrors - ValidationError.NO_RECIPIENTS - ValidationError.INVALID_RECIPIENT,
                 ),
             )
@@ -409,6 +458,7 @@ class ComposeViewModel @Inject constructor(
             recomputeRecipients(
                 state.copy(
                     selectedGroupIds = state.selectedGroupIds.filterNot { it == groupId },
+                    groupPlatforms = state.groupPlatforms - groupId,
                     excludedMembersByGroup = state.excludedMembersByGroup - groupId,
                     inspectingGroupId = if (state.inspectingGroupId == groupId) null else state.inspectingGroupId,
                 ),
@@ -460,16 +510,21 @@ class ComposeViewModel @Inject constructor(
         val selectedGroups = state.selectedGroupIds.mapNotNull { groupsById[it] }
         val selectedPeople = state.selectedPersonIds.mapNotNull { peopleById[it] }
         val resolved = resolveComposeRecipients(
-            platform = state.platform,
+            installedPlatforms = state.installedPlatforms,
             individualRecipients = state.recipients,
             selectedGroups = selectedGroups,
             excludedMemberIdsByGroup = state.excludedMembersByGroup,
             selectedPeople = selectedPeople,
+            individualPlatforms = state.individualPlatforms,
+            personPlatforms = state.personPlatforms,
+            groupPlatforms = state.groupPlatforms,
         )
         return state.copy(
             selectedGroupSummaries = resolved.groupSummaries,
             resolvedIndividuals = resolved.resolvedIndividuals,
             resolvedPeople = resolved.resolvedPeople,
+            recipientsByPlatform = resolved.recipientsByPlatform,
+            activePlatforms = resolved.activePlatforms,
             resolvedRecipients = resolved.recipients,
             skippedGroupMemberCount = resolved.skippedIncompatibleCount,
             incompatibleDirectCount = resolved.incompatibleDirectCount,
@@ -593,23 +648,51 @@ class ComposeViewModel @Inject constructor(
         val state = _uiState.value
         if (state.isSaving) return
 
-        val draft = MessageDraft(
-            id = state.editingId,
-            platform = state.platform,
-            recipients = state.resolvedRecipients,
-            text = state.text,
-            scheduledAt = state.scheduledAt,
-            zoneId = state.zoneId,
-            recurrence = state.toRecurrence(),
-            askBeforeSend = state.askBeforeSend,
-            sourceEventKey = state.sourceEventKey,
-        )
+        val recurrence = state.toRecurrence()
+        val drafts = if (state.recipientsByPlatform.isEmpty()) {
+            val fallbackPlatform = Platform.entries.firstOrNull { it in state.installedPlatforms } ?: Platform.WHATSAPP
+            listOf(
+                MessageDraft(
+                    id = state.editingId,
+                    platform = fallbackPlatform,
+                    recipients = emptyList(),
+                    text = state.text,
+                    scheduledAt = state.scheduledAt,
+                    zoneId = state.zoneId,
+                    recurrence = recurrence,
+                    askBeforeSend = state.askBeforeSend,
+                    sourceEventKey = state.sourceEventKey,
+                ),
+            )
+        } else {
+            val reuseIdPlatform = if (state.editingId != null) {
+                state.editingOriginalPlatform?.takeIf { it in state.recipientsByPlatform }
+                    ?: state.recipientsByPlatform.keys.first()
+            } else {
+                null
+            }
+            state.recipientsByPlatform.entries.map { (platform, recipients) ->
+                MessageDraft(
+                    id = if (platform == reuseIdPlatform) state.editingId else null,
+                    platform = platform,
+                    recipients = recipients,
+                    text = state.text,
+                    scheduledAt = state.scheduledAt,
+                    zoneId = state.zoneId,
+                    recurrence = recurrence,
+                    askBeforeSend = state.askBeforeSend,
+                    sourceEventKey = state.sourceEventKey,
+                )
+            }
+        }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
-            when (val result = saveScheduledMessage(draft)) {
-                is SaveResult.Success -> _events.emit(ComposeEvent.Saved(result.id))
-                is SaveResult.Invalid -> {
+            when (val result = saveScheduledMessage.saveAll(drafts)) {
+                is SaveBatchResult.Success -> _events.emit(
+                    ComposeEvent.Saved(id = result.ids.first(), savedIds = result.ids),
+                )
+                is SaveBatchResult.Invalid -> {
                     val mappedErrors = if (ValidationError.NO_RECIPIENTS in result.errors && state.hasAnySelection) {
                         (result.errors - ValidationError.NO_RECIPIENTS) + ValidationError.INVALID_RECIPIENT
                     } else {

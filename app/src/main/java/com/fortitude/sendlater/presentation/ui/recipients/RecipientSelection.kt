@@ -1,5 +1,8 @@
 package com.fortitude.sendlater.presentation.ui.recipients
 
+import com.fortitude.sendlater.domain.model.GroupWithMembers
+import com.fortitude.sendlater.domain.model.Person
+import com.fortitude.sendlater.domain.model.Platform
 import com.fortitude.sendlater.domain.model.Recipient
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -16,10 +19,72 @@ enum class RecipientFilterTab {
     SAVED,
 }
 
+/** Pages of the social-media pager on the Select Recipients screen. */
+enum class SocialPlatformPage {
+    WHATSAPP,
+    TELEGRAM,
+    MESSENGER,
+    ;
+
+    val primaryPlatform: Platform
+        get() = when (this) {
+            WHATSAPP -> Platform.WHATSAPP
+            TELEGRAM -> Platform.TELEGRAM
+            MESSENGER -> Platform.MESSENGER
+        }
+
+    fun matches(platform: Platform): Boolean = when (this) {
+        WHATSAPP -> platform == Platform.WHATSAPP || platform == Platform.WHATSAPP_BUSINESS
+        TELEGRAM -> platform == Platform.TELEGRAM
+        MESSENGER -> platform == Platform.MESSENGER
+    }
+
+    fun supportedBy(person: Person): Boolean = when (this) {
+        WHATSAPP -> person.supports(Platform.WHATSAPP)
+        TELEGRAM -> person.supports(Platform.TELEGRAM)
+        MESSENGER -> person.supports(Platform.MESSENGER)
+    }
+
+    fun supportedBy(group: GroupWithMembers): Boolean = compatibleMemberCount(group) > 0
+
+    fun compatibleMemberCount(group: GroupWithMembers): Int = when (this) {
+        WHATSAPP -> group.phoneReadyCount
+        TELEGRAM -> group.telegramReadyCount
+        MESSENGER -> group.messengerReadyCount
+    }
+
+    fun defaultPlatformFor(
+        installedPlatforms: Set<Platform>,
+        syncedPlatforms: Set<Platform> = emptySet(),
+    ): Platform = when (this) {
+        WHATSAPP -> {
+            val candidates = listOf(Platform.WHATSAPP, Platform.WHATSAPP_BUSINESS)
+            candidates.firstOrNull { it in syncedPlatforms && it in installedPlatforms }
+                ?: candidates.firstOrNull { it in syncedPlatforms }
+                ?: candidates.firstOrNull { it in installedPlatforms }
+                ?: Platform.WHATSAPP
+        }
+        TELEGRAM -> Platform.TELEGRAM
+        MESSENGER -> Platform.MESSENGER
+    }
+
+    companion object {
+        fun fromPlatform(platform: Platform): SocialPlatformPage = when (platform) {
+            Platform.WHATSAPP, Platform.WHATSAPP_BUSINESS -> WHATSAPP
+            Platform.TELEGRAM -> TELEGRAM
+            Platform.MESSENGER -> MESSENGER
+        }
+    }
+}
+
 data class RecipientSelection(
     val directRecipients: List<Recipient> = emptyList(),
     val selectedPersonIds: List<Long> = emptyList(),
     val selectedGroupIds: List<Long> = emptyList(),
+    val individualPlatforms: Map<String, Set<Platform>> = emptyMap(),
+    val personPlatforms: Map<Long, Set<Platform>> = emptyMap(),
+    val groupPlatforms: Map<Long, Set<Platform>> = emptyMap(),
+    val excludedMembersByGroup: Map<Long, Set<Long>> = emptyMap(),
 ) {
     val isEmpty: Boolean
         get() = directRecipients.isEmpty() && selectedPersonIds.isEmpty() && selectedGroupIds.isEmpty()
@@ -56,6 +121,10 @@ object RecipientSelectionCodec {
     private const val KEY_DIRECT = "direct"
     private const val KEY_PERSON_IDS = "personIds"
     private const val KEY_GROUP_IDS = "groupIds"
+    private const val KEY_INDIVIDUAL_PLATFORMS = "individualPlatforms"
+    private const val KEY_PERSON_PLATFORMS = "personPlatforms"
+    private const val KEY_GROUP_PLATFORMS = "groupPlatforms"
+    private const val KEY_EXCLUDED_BY_GROUP = "excludedByGroup"
     private const val KEY_ADDRESS = "address"
     private const val KEY_NAME = "name"
 
@@ -83,7 +152,48 @@ object RecipientSelectionCodec {
             if (index > 0) append(',')
             append(id)
         }
-        append("]}")
+        append("],\"")
+        append(KEY_INDIVIDUAL_PLATFORMS).append("\":{")
+        selection.individualPlatforms.entries.forEachIndexed { index, (key, platforms) ->
+            if (index > 0) append(',')
+            append('"').append(escapeJson(key)).append("\":")
+            appendPlatformSet(platforms)
+        }
+        append("},\"")
+        append(KEY_PERSON_PLATFORMS).append("\":{")
+        selection.personPlatforms.entries.forEachIndexed { index, (id, platforms) ->
+            if (index > 0) append(',')
+            append('"').append(id).append("\":")
+            appendPlatformSet(platforms)
+        }
+        append("},\"")
+        append(KEY_GROUP_PLATFORMS).append("\":{")
+        selection.groupPlatforms.entries.forEachIndexed { index, (id, platforms) ->
+            if (index > 0) append(',')
+            append('"').append(id).append("\":")
+            appendPlatformSet(platforms)
+        }
+        append("},\"")
+        append(KEY_EXCLUDED_BY_GROUP).append("\":{")
+        selection.excludedMembersByGroup.entries.forEachIndexed { index, (groupId, memberIds) ->
+            if (index > 0) append(',')
+            append('"').append(groupId).append("\":[")
+            memberIds.forEachIndexed { mIdx, mId ->
+                if (mIdx > 0) append(',')
+                append(mId)
+            }
+            append(']')
+        }
+        append("}}")
+    }
+
+    private fun StringBuilder.appendPlatformSet(platforms: Set<Platform>) {
+        append('[')
+        Platform.entries.filter { it in platforms }.forEachIndexed { pIdx, platform ->
+            if (pIdx > 0) append(',')
+            append('"').append(platform.name).append('"')
+        }
+        append(']')
     }
 
     fun decode(raw: String): RecipientSelection {
@@ -120,10 +230,22 @@ object RecipientSelectionCodec {
             var direct = emptyList<Recipient>()
             var personIds = emptyList<Long>()
             var groupIds = emptyList<Long>()
+            var individualPlatforms = emptyMap<String, Set<Platform>>()
+            var personPlatforms = emptyMap<Long, Set<Platform>>()
+            var groupPlatforms = emptyMap<Long, Set<Platform>>()
+            var excludedByGroup = emptyMap<Long, Set<Long>>()
             skipWhitespace()
             if (peek() == '}') {
                 pos++
-                return RecipientSelection(direct, personIds, groupIds)
+                return RecipientSelection(
+                    direct,
+                    personIds,
+                    groupIds,
+                    individualPlatforms,
+                    personPlatforms,
+                    groupPlatforms,
+                    excludedByGroup,
+                )
             }
             while (pos < src.length) {
                 skipWhitespace()
@@ -135,6 +257,10 @@ object RecipientSelectionCodec {
                     KEY_DIRECT -> direct = parseRecipientsArray()
                     KEY_PERSON_IDS -> personIds = parseLongArray()
                     KEY_GROUP_IDS -> groupIds = parseLongArray()
+                    KEY_INDIVIDUAL_PLATFORMS -> individualPlatforms = parseStringPlatformSetMap()
+                    KEY_PERSON_PLATFORMS -> personPlatforms = parseLongPlatformSetMap()
+                    KEY_GROUP_PLATFORMS -> groupPlatforms = parseLongPlatformSetMap()
+                    KEY_EXCLUDED_BY_GROUP -> excludedByGroup = parseExcludedMap()
                     else -> skipValue()
                 }
                 skipWhitespace()
@@ -145,7 +271,131 @@ object RecipientSelectionCodec {
                     break
                 }
             }
-            return RecipientSelection(direct, personIds, groupIds)
+            return RecipientSelection(
+                direct,
+                personIds,
+                groupIds,
+                individualPlatforms,
+                personPlatforms,
+                groupPlatforms,
+                excludedByGroup,
+            )
+        }
+
+        private fun parsePlatformSetValue(): Set<Platform> {
+            skipWhitespace()
+            return if (peek() == '[') {
+                pos++
+                val set = LinkedHashSet<Platform>()
+                skipWhitespace()
+                if (peek() == ']') {
+                    pos++
+                    return set
+                }
+                while (pos < src.length) {
+                    skipWhitespace()
+                    val raw = parseNullableString()
+                    raw?.let { runCatching { Platform.valueOf(it) }.getOrNull() }?.let { set += it }
+                    skipWhitespace()
+                    if (peek() == ',') {
+                        pos++
+                    } else {
+                        if (peek() == ']') pos++
+                        break
+                    }
+                }
+                set
+            } else {
+                val raw = parseNullableString()
+                raw?.let { runCatching { Platform.valueOf(it) }.getOrNull() }?.let { setOf(it) }.orEmpty()
+            }
+        }
+
+        private fun parseStringPlatformSetMap(): Map<String, Set<Platform>> {
+            expect('{')
+            val out = LinkedHashMap<String, Set<Platform>>()
+            skipWhitespace()
+            if (peek() == '}') {
+                pos++
+                return out
+            }
+            while (pos < src.length) {
+                skipWhitespace()
+                val key = parseString()
+                skipWhitespace()
+                expect(':')
+                skipWhitespace()
+                val platforms = parsePlatformSetValue()
+                if (platforms.isNotEmpty()) {
+                    out[key] = platforms
+                }
+                skipWhitespace()
+                if (peek() == ',') {
+                    pos++
+                } else {
+                    if (peek() == '}') pos++
+                    break
+                }
+            }
+            return out
+        }
+
+        private fun parseLongPlatformSetMap(): Map<Long, Set<Platform>> {
+            expect('{')
+            val out = LinkedHashMap<Long, Set<Platform>>()
+            skipWhitespace()
+            if (peek() == '}') {
+                pos++
+                return out
+            }
+            while (pos < src.length) {
+                skipWhitespace()
+                val key = parseString().toLongOrNull()
+                skipWhitespace()
+                expect(':')
+                skipWhitespace()
+                val platforms = parsePlatformSetValue()
+                if (key != null && platforms.isNotEmpty()) {
+                    out[key] = platforms
+                }
+                skipWhitespace()
+                if (peek() == ',') {
+                    pos++
+                } else {
+                    if (peek() == '}') pos++
+                    break
+                }
+            }
+            return out
+        }
+
+        private fun parseExcludedMap(): Map<Long, Set<Long>> {
+            expect('{')
+            val out = LinkedHashMap<Long, Set<Long>>()
+            skipWhitespace()
+            if (peek() == '}') {
+                pos++
+                return out
+            }
+            while (pos < src.length) {
+                skipWhitespace()
+                val key = parseString().toLongOrNull()
+                skipWhitespace()
+                expect(':')
+                skipWhitespace()
+                val ids = parseLongArray().toSet()
+                if (key != null && ids.isNotEmpty()) {
+                    out[key] = ids
+                }
+                skipWhitespace()
+                if (peek() == ',') {
+                    pos++
+                } else {
+                    if (peek() == '}') pos++
+                    break
+                }
+            }
+            return out
         }
 
         private fun parseRecipientsArray(): List<Recipient> {

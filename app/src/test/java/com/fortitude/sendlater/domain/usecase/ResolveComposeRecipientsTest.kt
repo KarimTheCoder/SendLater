@@ -8,6 +8,8 @@ import com.fortitude.sendlater.domain.model.Person
 import com.fortitude.sendlater.domain.model.Platform
 import com.fortitude.sendlater.domain.model.Recipient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 
@@ -37,96 +39,157 @@ class ResolveComposeRecipientsTest {
         messengerHandle = "alex.fb",
         createdAt = now,
     )
+    private val emptyPerson = Person(
+        id = 4L,
+        displayName = "Empty",
+        createdAt = now,
+    )
 
     private val family = PeopleGroup(10L, "Family", icon = GroupIcon.FAMILY, color = GroupColor.CORAL, createdAt = now)
     private val team = PeopleGroup(11L, "Team", icon = GroupIcon.COLLEAGUES, color = GroupColor.TEAL, createdAt = now)
 
     @Test
-    fun `expands groups for platform, respects exclusions, and tracks unique skipped count`() {
+    fun `resolves default platforms from installedPlatforms and splits mixed group cleanly`() {
         val result = useCase(
-            platform = Platform.WHATSAPP,
-            individualRecipients = emptyList(),
+            installedPlatforms = setOf(Platform.WHATSAPP, Platform.MESSENGER),
+            individualRecipients = listOf(Recipient("+8801712345678", "Mom Local")),
             selectedGroups = listOf(
-                GroupWithMembers(family, listOf(mom, dad, alex)),
-                GroupWithMembers(team, listOf(alex)),
+                GroupWithMembers(family, listOf(mom, dad, alex, emptyPerson)),
+                GroupWithMembers(team, listOf(emptyPerson)),
             ),
             excludedMemberIdsByGroup = mapOf(family.id to setOf(dad.id)),
         )
 
-        assertEquals(listOf(Recipient("+8801712345678", "Mom")), result.recipients)
+        // Mom defaults to WHATSAPP (deduplicated with Mom Local); Alex defaults to MESSENGER (installed); Dad excluded; Empty skipped.
+        assertEquals(listOf(Platform.WHATSAPP, Platform.MESSENGER), result.activePlatforms)
+        assertEquals(
+            listOf(Recipient("+8801712345678", "Mom Local")),
+            result.recipientsByPlatform[Platform.WHATSAPP],
+        )
+        assertEquals(
+            listOf(Recipient("alex.fb", "Alex")),
+            result.recipientsByPlatform[Platform.MESSENGER],
+        )
+        assertEquals(2, result.totalRecipientCount)
         assertEquals(1, result.skippedIncompatibleCount)
-        assertEquals(2, result.groupSummaries[0].eligibleCount)
-        assertEquals(1, result.groupSummaries[0].includedCount)
+        assertEquals(listOf(Platform.WHATSAPP, Platform.MESSENGER), result.groupSummaries[0].activePlatforms)
+        assertEquals(3, result.groupSummaries[0].eligibleCount)
+        assertEquals(2, result.groupSummaries[0].includedCount)
         assertEquals(1, result.groupSummaries[0].incompatibleCount)
     }
 
     @Test
-    fun `deduplicates across phone formats and handles case-insensitively`() {
-        val whatsappResolved = useCase(
-            platform = Platform.WHATSAPP,
-            individualRecipients = listOf(Recipient("01712-345-678", "Mom Local")),
-            selectedGroups = listOf(GroupWithMembers(family, listOf(mom, dad))),
-        )
-        assertEquals(
-            listOf(Recipient("01712-345-678", "Mom Local"), Recipient("01799998888", "Dad")),
-            whatsappResolved.recipients,
-        )
-
-        val telegramResolved = useCase(
-            platform = Platform.TELEGRAM,
-            individualRecipients = listOf(Recipient("@DAD_TG")),
-            selectedGroups = listOf(GroupWithMembers(family, listOf(mom, dad, alex))),
-        )
-        assertEquals(
-            listOf(
-                Recipient("@DAD_TG"),
-                Recipient("+8801712345678", "Mom"),
-                Recipient("@alex_dev", "Alex"),
+    fun `respects explicit individualPlatforms and personPlatforms overrides and deduplicates per platform`() {
+        val momKey = useCase.recipientDedupKey(Recipient("01712-345-678", "Mom Local"))
+        val result = useCase(
+            installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
+            individualRecipients = listOf(
+                Recipient("01712-345-678", "Mom Local"),
+                Recipient("+15550001111", "Friend"),
             ),
-            telegramResolved.recipients,
+            selectedGroups = listOf(GroupWithMembers(family, listOf(mom, dad, alex))),
+            individualPlatforms = mapOf(momKey to setOf(Platform.TELEGRAM)),
+            personPlatforms = mapOf(
+                dad.id to setOf(Platform.MESSENGER),
+                alex.id to setOf(Platform.TELEGRAM),
+            ),
         )
 
-        val messengerResolved = useCase(
-            platform = Platform.MESSENGER,
-            individualRecipients = listOf(Recipient("ALEX.FB")),
-            selectedGroups = listOf(GroupWithMembers(family, listOf(mom, dad, alex))),
+        assertEquals(listOf(Platform.WHATSAPP, Platform.TELEGRAM, Platform.MESSENGER), result.activePlatforms)
+        // Mom appears in both WhatsApp (from group default) and Telegram (from direct override).
+        assertEquals(
+            listOf(Recipient("+15550001111", "Friend"), Recipient("+8801712345678", "Mom")),
+            result.recipientsByPlatform[Platform.WHATSAPP],
         )
-        assertEquals(listOf(Recipient("ALEX.FB"), Recipient("dad.fb", "Dad")), messengerResolved.recipients)
-        assertEquals(1, messengerResolved.skippedIncompatibleCount)
+        assertEquals(
+            listOf(Recipient("01712-345-678", "Mom Local"), Recipient("@alex_dev", "Alex")),
+            result.recipientsByPlatform[Platform.TELEGRAM],
+        )
+        assertEquals(
+            listOf(Recipient("dad.fb", "Dad")),
+            result.recipientsByPlatform[Platform.MESSENGER],
+        )
+        assertEquals(0, result.totalSkippedCount)
     }
 
     @Test
-    fun `selectedPeople resolves per platform and reports incompatible individuals and people`() {
-        val whatsapp = useCase(
-            platform = Platform.WHATSAPP,
-            individualRecipients = listOf(Recipient("@alex_dev"), Recipient("+15550001111")),
-            selectedGroups = emptyList(),
-            selectedPeople = listOf(mom, dad, alex),
-        )
-        assertEquals(
-            listOf(
-                Recipient("+15550001111"),
-                Recipient("+8801712345678", "Mom"),
-                Recipient("01799998888", "Dad"),
+    fun `deduplicates handle and phone targets within the same platform`() {
+        val result = useCase(
+            installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
+            individualRecipients = listOf(
+                Recipient("01712-345-678", "Mom Local"),
+                Recipient("@ALEX_DEV"),
             ),
-            whatsapp.recipients,
+            selectedGroups = listOf(GroupWithMembers(family, listOf(mom, alex))),
         )
-        assertEquals(2, whatsapp.incompatibleDirectCount)
-        assertEquals(2, whatsapp.totalSkippedCount)
-        assertEquals(listOf(false, true), whatsapp.resolvedIndividuals.map { it.isCompatible })
-        assertEquals(listOf(true, true, false), whatsapp.resolvedPeople.map { it.isCompatible })
 
-        val telegram = useCase(
-            platform = Platform.TELEGRAM,
-            individualRecipients = listOf(Recipient("@alex_dev")),
+        assertEquals(listOf(Recipient("01712-345-678", "Mom Local")), result.recipientsByPlatform[Platform.WHATSAPP])
+        assertEquals(listOf(Recipient("@ALEX_DEV")), result.recipientsByPlatform[Platform.TELEGRAM])
+        assertEquals(2, result.totalRecipientCount)
+    }
+
+    @Test
+    fun `reports recipients and people with zero supported platforms as incompatible`() {
+        val result = useCase(
+            installedPlatforms = setOf(Platform.WHATSAPP),
+            individualRecipients = listOf(Recipient("!!", "Bad"), Recipient("+15550001111", "Good")),
             selectedGroups = emptyList(),
-            selectedPeople = listOf(dad, alex),
+            selectedPeople = listOf(emptyPerson, alex),
         )
-        assertEquals(
-            listOf(Recipient("@alex_dev"), Recipient("@dad_tg", "Dad")),
-            telegram.recipients,
+
+        assertEquals(listOf(false, true), result.resolvedIndividuals.map { it.isCompatible })
+        assertEquals(listOf(false, true), result.resolvedPeople.map { it.isCompatible })
+        assertEquals(2, result.incompatibleDirectCount)
+        assertEquals(2, result.totalSkippedCount)
+        assertFalse(result.resolvedIndividuals.first().isCompatible)
+        assertTrue(result.resolvedPeople.last().isCompatible)
+        assertEquals(Platform.TELEGRAM, result.resolvedPeople.last().platform)
+    }
+
+    @Test
+    fun `supports selecting same person and direct recipient on multiple platforms`() {
+        val friend = Recipient("+15550001111", "Friend")
+        val friendKey = useCase.recipientDedupKey(friend)
+        val result = useCase(
+            installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
+            individualRecipients = listOf(friend),
+            selectedGroups = emptyList(),
+            selectedPeople = listOf(dad),
+            individualPlatforms = mapOf(friendKey to setOf(Platform.WHATSAPP, Platform.TELEGRAM)),
+            personPlatforms = mapOf(dad.id to setOf(Platform.WHATSAPP, Platform.MESSENGER)),
         )
-        assertEquals(0, telegram.incompatibleDirectCount)
+
+        assertEquals(listOf(Platform.WHATSAPP, Platform.TELEGRAM, Platform.MESSENGER), result.activePlatforms)
+        assertEquals(listOf(Platform.WHATSAPP, Platform.TELEGRAM), result.resolvedIndividuals.single().platforms)
+        assertEquals(listOf(Platform.WHATSAPP, Platform.MESSENGER), result.resolvedPeople.single().platforms)
+        assertEquals(4, result.totalRecipientCount)
+    }
+
+    @Test
+    fun `groupPlatforms scopes members to chosen platforms and skips unsupported members`() {
+        val result = useCase(
+            installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM, Platform.MESSENGER),
+            individualRecipients = emptyList(),
+            selectedGroups = listOf(GroupWithMembers(family, listOf(mom, dad, alex))),
+            groupPlatforms = mapOf(family.id to setOf(Platform.WHATSAPP, Platform.MESSENGER)),
+        )
+
+        // Mom supports WA only, Dad supports both WA and MS, Alex supports MS only.
+        assertEquals(listOf(Platform.WHATSAPP, Platform.MESSENGER), result.activePlatforms)
+        assertEquals(listOf(mom.recipientFor(Platform.WHATSAPP), dad.recipientFor(Platform.WHATSAPP)), result.recipientsByPlatform[Platform.WHATSAPP])
+        assertEquals(listOf(dad.recipientFor(Platform.MESSENGER), alex.recipientFor(Platform.MESSENGER)), result.recipientsByPlatform[Platform.MESSENGER])
+        assertEquals(4, result.totalRecipientCount)
+
+        // Scoping group strictly to WhatsApp skips Messenger/Telegram-only Alex.
+        val waOnly = useCase(
+            installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM, Platform.MESSENGER),
+            individualRecipients = emptyList(),
+            selectedGroups = listOf(GroupWithMembers(family, listOf(mom, dad, alex))),
+            groupPlatforms = mapOf(family.id to setOf(Platform.WHATSAPP)),
+        )
+        assertEquals(listOf(Platform.WHATSAPP), waOnly.activePlatforms)
+        assertEquals(2, waOnly.groupSummaries.single().includedCount)
+        assertEquals(1, waOnly.skippedIncompatibleCount)
     }
 
     @Test

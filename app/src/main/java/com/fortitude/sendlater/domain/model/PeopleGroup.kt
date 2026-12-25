@@ -109,6 +109,7 @@ data class DeviceContactCandidate(
     val phoneNumber: String,
     val label: String? = null,
     val relationship: Relationship? = null,
+    val availablePlatforms: Set<Platform> = emptySet(),
 )
 
 data class GroupPreset(

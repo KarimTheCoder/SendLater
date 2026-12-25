@@ -123,12 +123,21 @@
     <string name="compose_title_new">Schedule message</string>
     <string name="compose_title_edit">Edit message</string>
     <string name="compose_platform_label">Messenger app</string>
+    <string name="compose_pick_platform_title">Choose messaging app</string>
+    <string name="compose_platform_requires_phone">Requires a phone number</string>
+    <string name="compose_platform_requires_handle">Requires a username or profile ID</string>
+    <string name="compose_platform_no_channel">No %1$s address saved</string>
+    <string name="compose_change_platform_cd">Change app for %1$s</string>
     <string name="compose_messenger_beta_hint">Messenger cannot pre-fill text via link; SendLater pastes your text when the chat opens.</string>
     <string name="compose_recipients_label">Recipients</string>
     <string name="compose_add_recipients">Add recipients</string>
     <string name="compose_edit_recipients">Edit recipients</string>
     <string name="compose_recipient_incompatible">%1$s · Not on %2$s</string>
+    <string name="compose_recipient_invalid">%1$s · Invalid address</string>
     <string name="compose_person_no_channel">%1$s · No %2$s</string>
+    <string name="compose_person_no_methods">%1$s · No contact method</string>
+    <string name="compose_group_skipped_no_method_header">Skipped — no contact method</string>
+    <string name="compose_recipient_summary_skipped_generic">%1$s · %2$d skipped</string>
     <string name="compose_recipient_hint_phone">Phone number (e.g. +15551234567)</string>
     <string name="compose_recipient_hint_telegram">Phone or @username</string>
     <string name="compose_recipient_hint_messenger">Profile ID or username</string>
@@ -372,13 +381,10 @@
     <string name="person_field_relationship">Relationship (optional)</string>
 
     <!-- Recipient Selection Screen -->
-    <string name="select_recipients_title">Select recipients</string>
-    <string name="edit_recipients_title">Edit recipients</string>
-    <string name="select_recipients_skip">Skip</string>
     <string name="select_recipients_next">Next</string>
     <string name="select_recipients_next_count">Next (%1$d)</string>
     <string name="select_recipients_done_count">Done (%1$d)</string>
-    <string name="select_recipients_search_hint">Search or enter phone / @username…</string>
+    <string name="select_recipients_search_hint">Search name, phone, @user, or link…</string>
     <string name="select_recipients_clear_search_cd">Clear search</string>
     <string name="select_recipients_filter_all">All</string>
     <string name="select_recipients_filter_groups">Groups</string>
@@ -391,7 +397,46 @@
     <string name="select_recipients_add_manual">Add \"%1$s\"</string>
     <string name="select_recipients_add_manual_phone">Phone number</string>
     <string name="select_recipients_add_manual_handle">Username / handle</string>
+    <string name="select_recipients_add_manual_telegram">Telegram username</string>
+    <string name="select_recipients_add_manual_whatsapp_link">WhatsApp link</string>
+    <string name="select_recipients_add_manual_telegram_link">Telegram link</string>
+    <string name="select_recipients_add_manual_messenger_link">Messenger link</string>
+    <string name="select_recipients_add_manual_open_sheet">Add \"%1$s\" as new recipient…</string>
+    <string name="select_recipients_add_manual_open_sheet_sub">Choose WhatsApp, Telegram, or Messenger</string>
     <string name="select_recipients_search_empty">No matching contacts or groups.</string>
     <string name="select_recipients_saved_empty">No saved people yet. Add people in the Groups tab.</string>
     <string name="select_recipients_allow_contacts">Allow contacts access</string>
+    <string name="select_recipients_messenger_contacts_title">Messenger uses usernames &amp; links</string>
+    <string name="select_recipients_messenger_contacts_body">Phone contacts aren\'t linked to Messenger. Add someone by pasting their m.me link, Facebook profile link, or username.</string>
+    <string name="select_recipients_messenger_add_cta">Add Messenger recipient</string>
+    <string name="select_recipients_found_other_apps">Found in other apps</string>
+    <string name="select_recipients_other_app_matches">%1$s (%2$d)</string>
+    <string name="select_recipients_group_platform_ready">%1$d of %2$d on %3$s</string>
+    <string name="select_recipients_duplicate_title">Already selected on %1$s</string>
+    <string name="select_recipients_duplicate_body">%1$s is already selected for %2$s. Send this message on both, or switch to %3$s?</string>
+    <string name="select_recipients_duplicate_send_both">Send on both</string>
+    <string name="select_recipients_duplicate_switch">Switch to %1$s</string>
+    <string name="select_recipients_synced_cd">On %1$s</string>
+
+    <!-- Add Recipient Sheet -->
+    <string name="add_recipient_sheet_title">Add recipient</string>
+    <string name="add_recipient_use_wa_business">Use WhatsApp Business</string>
+    <string name="add_recipient_whatsapp_label">Phone number or wa.me link</string>
+    <string name="add_recipient_whatsapp_hint">+15551234567 or wa.me/15551234567</string>
+    <string name="add_recipient_telegram_label">@username, phone, or t.me link</string>
+    <string name="add_recipient_telegram_hint">@alice, +1555…, or t.me/alice</string>
+    <string name="add_recipient_messenger_label">Username, profile ID, or link</string>
+    <string name="add_recipient_messenger_hint">john.doe, m.me/john.doe, or facebook.com/…</string>
+    <string name="add_recipient_parsed_preview">Will send to %1$s on %2$s</string>
+    <string name="add_recipient_messenger_help_title">How to find a Messenger link or ID</string>
+    <string name="add_recipient_messenger_help_body">Open the person\'s profile in Facebook or Messenger, tap ⋯ → Copy link, and paste it above (m.me/… or facebook.com/…).</string>
+    <string name="add_recipient_name_optional">Name (optional)</string>
+    <string name="add_recipient_name_required">Name (required to save)</string>
+    <string name="add_recipient_save_to_people">Save to People</string>
+    <string name="add_recipient_save_to_people_sub">Keep in Saved People for future messages</string>
+    <string name="add_recipient_confirm">Add recipient</string>
+    <string name="add_recipient_err_phone">Enter a valid phone number (with country code) or wa.me link.</string>
+    <string name="add_recipient_err_telegram">Enter a valid @username, phone number, or t.me link.</string>
+    <string name="add_recipient_err_messenger">Enter a Messenger username, numeric ID, m.me, or facebook.com link.</string>
+    <string name="add_recipient_err_name_required">Enter a name to save this person to People.</string>
 </resources>

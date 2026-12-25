@@ -4,16 +4,14 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.BusinessCenter
-import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -23,7 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -41,11 +39,39 @@ fun platformAccent(platform: Platform): Color = when (platform) {
     Platform.MESSENGER -> MessengerViolet
 }
 
-fun platformIcon(platform: Platform): ImageVector = when (platform) {
-    Platform.WHATSAPP -> Icons.AutoMirrored.Filled.Chat
-    Platform.WHATSAPP_BUSINESS -> Icons.Filled.BusinessCenter
-    Platform.TELEGRAM -> Icons.AutoMirrored.Filled.Send
-    Platform.MESSENGER -> Icons.Filled.Forum
+@Composable
+fun PlatformIcon(
+    platform: Platform,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    contentDescription: String? = null,
+) {
+    when (platform) {
+        Platform.WHATSAPP -> Icon(
+            painter = painterResource(R.drawable.ic_whatsapp),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier,
+        )
+        Platform.WHATSAPP_BUSINESS -> Icon(
+            imageVector = Icons.Filled.BusinessCenter,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier,
+        )
+        Platform.TELEGRAM -> Icon(
+            painter = painterResource(R.drawable.ic_telegram),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier,
+        )
+        Platform.MESSENGER -> Icon(
+            painter = painterResource(R.drawable.ic_messenger),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable
@@ -66,9 +92,8 @@ fun PlatformBadge(
                 .background(accent.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = platformIcon(platform),
-                contentDescription = null,
+            PlatformIcon(
+                platform = platform,
                 tint = accent,
                 modifier = Modifier.size(18.dp),
             )
@@ -99,12 +124,18 @@ fun PlatformBadge(
 private fun PlatformBadgePreview() {
     AutoTextTheme(dynamicColor = false) {
         Surface {
-            Row(
+            Column(
                 modifier = Modifier.padding(Dimens.SpaceMd),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
+                verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
             ) {
-                PlatformBadge(Platform.WHATSAPP)
-                PlatformBadge(Platform.MESSENGER)
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd)) {
+                    PlatformBadge(Platform.WHATSAPP)
+                    PlatformBadge(Platform.WHATSAPP_BUSINESS)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd)) {
+                    PlatformBadge(Platform.TELEGRAM)
+                    PlatformBadge(Platform.MESSENGER)
+                }
             }
         }
     }

@@ -76,13 +76,16 @@ import com.fortitude.sendlater.domain.model.Recipient
 import com.fortitude.sendlater.domain.model.Relationship
 import com.fortitude.sendlater.domain.model.TemplateTone
 import com.fortitude.sendlater.domain.model.ValidationError
+import com.fortitude.sendlater.domain.usecase.ResolvedGroupMember
 import com.fortitude.sendlater.domain.usecase.ResolvedIndividualRecipient
 import com.fortitude.sendlater.domain.usecase.ResolvedSelectedPerson
 import com.fortitude.sendlater.domain.usecase.SelectedGroupSummary
 import com.fortitude.sendlater.domain.usecase.ValidateMessage
+import com.fortitude.sendlater.presentation.ui.components.PlatformIcon
 import com.fortitude.sendlater.presentation.ui.components.RelationshipPickerDialog
 import com.fortitude.sendlater.presentation.ui.components.formatDate
 import com.fortitude.sendlater.presentation.ui.components.formatTime
+import com.fortitude.sendlater.presentation.ui.components.platformAccent
 import com.fortitude.sendlater.presentation.ui.components.platformName
 import com.fortitude.sendlater.presentation.ui.components.relationshipLabel
 import com.fortitude.sendlater.presentation.ui.groups.toVector
@@ -93,6 +96,11 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.TextStyle
+
+private sealed interface PlatformPickerTarget {
+    data class Direct(val recipient: Recipient) : PlatformPickerTarget
+    data class SavedPerson(val personId: Long) : PlatformPickerTarget
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,6 +116,7 @@ fun ComposeScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showRelationshipPicker by remember { mutableStateOf(false) }
+    var platformPickerTarget by remember { mutableStateOf<PlatformPickerTarget?>(null) }
 
     LaunchedEffect(incomingSelection) {
         val selection = incomingSelection ?: return@LaunchedEffect
@@ -191,24 +200,73 @@ fun ComposeScreen(
     state.inspectingGroupId?.let { targetId ->
         state.selectedGroupSummaries.firstOrNull { it.groupWithMembers.group.id == targetId }?.let { summary ->
             GroupMembersReviewDialog(
-                platform = state.platform,
                 summary = summary,
+                installedPlatforms = state.installedPlatforms,
                 onToggleExcluded = { personId -> viewModel.toggleGroupMemberExcluded(targetId, personId) },
+                onToggleMemberPlatform = viewModel::togglePersonPlatform,
                 onRemoveGroup = { viewModel.removeGroup(targetId) },
                 onDismiss = viewModel::dismissGroupInspector,
             )
         }
     }
 
+    when (val target = platformPickerTarget) {
+        is PlatformPickerTarget.Direct -> {
+            val resolved = state.resolvedIndividuals.firstOrNull { it.recipient == target.recipient }
+            if (resolved != null) {
+                RecipientPlatformPickerDialog(
+                    title = resolved.recipient.label,
+                    selectedPlatforms = resolved.platforms.toSet(),
+                    supportedPlatforms = resolved.supportedPlatforms,
+                    installedPlatforms = state.installedPlatforms,
+                    addressForPlatform = { resolved.recipient.address },
+                    unavailableReason = { platform ->
+                        when (platform) {
+                            Platform.WHATSAPP, Platform.WHATSAPP_BUSINESS ->
+                                stringResource(R.string.compose_platform_requires_phone)
+                            Platform.TELEGRAM, Platform.MESSENGER ->
+                                stringResource(R.string.compose_platform_requires_handle)
+                        }
+                    },
+                    onTogglePlatform = { platform ->
+                        viewModel.toggleRecipientPlatform(resolved.recipient, platform)
+                    },
+                    onDismiss = { platformPickerTarget = null },
+                )
+            }
+        }
+        is PlatformPickerTarget.SavedPerson -> {
+            val resolved = state.resolvedPeople.firstOrNull { it.person.id == target.personId }
+            if (resolved != null) {
+                RecipientPlatformPickerDialog(
+                    title = resolved.person.displayName,
+                    selectedPlatforms = resolved.platforms.toSet(),
+                    supportedPlatforms = resolved.supportedPlatforms,
+                    installedPlatforms = state.installedPlatforms,
+                    addressForPlatform = { platform -> resolved.person.recipientFor(platform)?.address },
+                    unavailableReason = { platform ->
+                        stringResource(R.string.compose_platform_no_channel, platformName(platform))
+                    },
+                    onTogglePlatform = { platform ->
+                        viewModel.togglePersonPlatform(resolved.person.id, platform)
+                    },
+                    onDismiss = { platformPickerTarget = null },
+                )
+            }
+        }
+        null -> Unit
+    }
+
     ComposeScreenContent(
         state = state,
         onBack = onBack,
-        onSelectPlatform = viewModel::selectPlatform,
         onEditRecipients = {
             viewModel.stageCurrentSelectionForEdit()
             onEditRecipients()
         },
         onInspectGroup = viewModel::inspectGroup,
+        onPickRecipientPlatform = { recipient -> platformPickerTarget = PlatformPickerTarget.Direct(recipient) },
+        onPickPersonPlatform = { personId -> platformPickerTarget = PlatformPickerTarget.SavedPerson(personId) },
         onRemoveGroup = viewModel::removeGroup,
         onRemovePerson = viewModel::removeSelectedPerson,
         onRemoveRecipient = viewModel::removeRecipient,
@@ -229,9 +287,10 @@ fun ComposeScreen(
 fun ComposeScreenContent(
     state: ComposeUiState,
     onBack: () -> Unit,
-    onSelectPlatform: (Platform) -> Unit,
     onEditRecipients: () -> Unit = {},
     onInspectGroup: (Long) -> Unit = {},
+    onPickRecipientPlatform: (Recipient) -> Unit = {},
+    onPickPersonPlatform: (Long) -> Unit = {},
     onRemoveGroup: (Long) -> Unit = {},
     onRemovePerson: (Long) -> Unit = {},
     onRemoveRecipient: (Recipient) -> Unit,
@@ -294,23 +353,19 @@ fun ComposeScreenContent(
                     .padding(Dimens.SpaceLg),
                 verticalArrangement = Arrangement.spacedBy(Dimens.SpaceLg),
             ) {
-                PlatformSection(
-                    selected = state.platform,
-                    installed = state.installedPlatforms,
-                    onSelect = onSelectPlatform,
-                )
-
                 RecipientsSection(
-                    platform = state.platform,
                     hasAnySelection = state.hasAnySelection,
                     resolvedIndividuals = state.resolvedIndividuals,
                     resolvedPeople = state.resolvedPeople,
                     groupSummaries = state.selectedGroupSummaries,
+                    activePlatforms = state.activePlatforms,
                     resolvedCount = state.resolvedRecipients.size,
                     totalSkippedCount = state.totalSkippedCount,
                     validationErrors = state.validationErrors,
                     onEditRecipients = onEditRecipients,
                     onInspectGroup = onInspectGroup,
+                    onPickRecipientPlatform = onPickRecipientPlatform,
+                    onPickPersonPlatform = onPickPersonPlatform,
                     onRemoveGroup = onRemoveGroup,
                     onRemovePerson = onRemovePerson,
                     onRemoveRecipient = onRemoveRecipient,
@@ -376,62 +431,23 @@ fun ComposeScreenContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlatformSection(
-    selected: Platform,
-    installed: Set<Platform>,
-    onSelect: (Platform) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
-        Text(
-            text = stringResource(R.string.compose_platform_label),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
-            verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
-        ) {
-            Platform.entries.forEach { platform ->
-                val name = platformName(platform)
-                val label = when {
-                    platform == Platform.MESSENGER -> "$name (${stringResource(R.string.badge_beta)})"
-                    platform !in installed -> "$name (${stringResource(R.string.platform_not_installed)})"
-                    else -> name
-                }
-                FilterChip(
-                    selected = selected == platform,
-                    onClick = { onSelect(platform) },
-                    label = { Text(label) },
-                )
-            }
-        }
-        if (selected == Platform.MESSENGER) {
-            Text(
-                text = stringResource(R.string.compose_messenger_beta_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 private fun RecipientsSection(
-    platform: Platform,
     hasAnySelection: Boolean,
     resolvedIndividuals: List<ResolvedIndividualRecipient>,
     resolvedPeople: List<ResolvedSelectedPerson>,
     groupSummaries: List<SelectedGroupSummary>,
+    activePlatforms: List<Platform>,
     resolvedCount: Int,
     totalSkippedCount: Int,
     validationErrors: Set<ValidationError>,
     onEditRecipients: () -> Unit,
     onInspectGroup: (Long) -> Unit,
+    onPickRecipientPlatform: (Recipient) -> Unit,
+    onPickPersonPlatform: (Long) -> Unit,
     onRemoveGroup: (Long) -> Unit,
     onRemovePerson: (Long) -> Unit,
     onRemoveRecipient: (Recipient) -> Unit,
 ) {
-    val platformLabel = platformName(platform)
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -497,16 +513,38 @@ private fun RecipientsSection(
                             Icon(
                                 imageVector = group.icon.toVector(),
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         },
-                        label = { Text(countLabel) },
+                        label = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(countLabel)
+                                if (summary.activePlatforms.isNotEmpty()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        summary.activePlatforms.forEach { platform ->
+                                            PlatformIcon(
+                                                platform = platform,
+                                                tint = platformAccent(platform),
+                                                contentDescription = platformName(platform),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
                         trailingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = stringResource(R.string.compose_remove_group_cd, group.name),
                                 modifier = Modifier
-                                    .size(18.dp)
+                                    .size(16.dp)
                                     .clickable { onRemoveGroup(group.id) },
                             )
                         },
@@ -516,75 +554,141 @@ private fun RecipientsSection(
                 resolvedPeople.forEach { resolved ->
                     val person = resolved.person
                     val compatible = resolved.isCompatible
-                    val chipLabel = if (compatible) {
-                        person.displayName
+                    if (compatible) {
+                        InputChip(
+                            selected = false,
+                            onClick = { onPickPersonPlatform(person.id) },
+                            label = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(person.displayName)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        resolved.platforms.forEach { platform ->
+                                            PlatformIcon(
+                                                platform = platform,
+                                                tint = platformAccent(platform),
+                                                contentDescription = platformName(platform),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(
+                                        R.string.compose_remove_recipient_cd,
+                                        person.displayName,
+                                    ),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { onRemovePerson(person.id) },
+                                )
+                            },
+                        )
                     } else {
-                        stringResource(R.string.compose_person_no_channel, person.displayName, platformLabel)
-                    }
-                    InputChip(
-                        selected = false,
-                        onClick = { onRemovePerson(person.id) },
-                        colors = if (compatible) InputChipDefaults.inputChipColors() else incompatibleColors,
-                        leadingIcon = if (!compatible) {
-                            {
+                        InputChip(
+                            selected = false,
+                            onClick = { onRemovePerson(person.id) },
+                            colors = incompatibleColors,
+                            leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Filled.WarningAmber,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
-                            }
-                        } else {
-                            null
-                        },
-                        label = { Text(chipLabel) },
-                        trailingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(
-                                    R.string.compose_remove_recipient_cd,
-                                    person.displayName,
-                                ),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                    )
+                            },
+                            label = {
+                                Text(stringResource(R.string.compose_person_no_methods, person.displayName))
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(
+                                        R.string.compose_remove_recipient_cd,
+                                        person.displayName,
+                                    ),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                    }
                 }
 
                 resolvedIndividuals.forEach { item ->
                     val recipient = item.recipient
                     val compatible = item.isCompatible
-                    val chipLabel = if (compatible) {
-                        recipient.label
+                    if (compatible) {
+                        InputChip(
+                            selected = false,
+                            onClick = { onPickRecipientPlatform(recipient) },
+                            label = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(recipient.label)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        item.platforms.forEach { platform ->
+                                            PlatformIcon(
+                                                platform = platform,
+                                                tint = platformAccent(platform),
+                                                contentDescription = platformName(platform),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(
+                                        R.string.compose_remove_recipient_cd,
+                                        recipient.label,
+                                    ),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { onRemoveRecipient(recipient) },
+                                )
+                            },
+                        )
                     } else {
-                        stringResource(R.string.compose_recipient_incompatible, recipient.label, platformLabel)
-                    }
-                    InputChip(
-                        selected = false,
-                        onClick = { onRemoveRecipient(recipient) },
-                        colors = if (compatible) InputChipDefaults.inputChipColors() else incompatibleColors,
-                        leadingIcon = if (!compatible) {
-                            {
+                        InputChip(
+                            selected = false,
+                            onClick = { onRemoveRecipient(recipient) },
+                            colors = incompatibleColors,
+                            leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Filled.WarningAmber,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
-                            }
-                        } else {
-                            null
-                        },
-                        label = { Text(chipLabel) },
-                        trailingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(
-                                    R.string.compose_remove_recipient_cd,
-                                    recipient.label,
-                                ),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                    )
+                            },
+                            label = {
+                                Text(stringResource(R.string.compose_recipient_invalid, recipient.label))
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(
+                                        R.string.compose_remove_recipient_cd,
+                                        recipient.label,
+                                    ),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -593,10 +697,9 @@ private fun RecipientsSection(
             val countText = pluralStringResource(R.plurals.compose_recipient_summary, resolvedCount, resolvedCount)
             val summaryText = if (totalSkippedCount > 0) {
                 stringResource(
-                    R.string.compose_recipient_summary_skipped,
+                    R.string.compose_recipient_summary_skipped_generic,
                     countText,
                     totalSkippedCount,
-                    platformLabel,
                 )
             } else {
                 countText
@@ -609,6 +712,14 @@ private fun RecipientsSection(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
+            )
+        }
+
+        if (Platform.MESSENGER in activePlatforms) {
+            Text(
+                text = stringResource(R.string.compose_messenger_beta_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -804,39 +915,61 @@ private fun ComposeScreenPreview() {
     val now = Instant.parse("2026-12-05T00:00:00Z")
     val familyGroup = PeopleGroup(1L, "Family", icon = GroupIcon.FAMILY, color = GroupColor.CORAL, createdAt = now)
     val mom = Person(1L, "Mom", phoneNumber = "+15551112222", createdAt = now)
-    val dad = Person(2L, "Dad", phoneNumber = "+15553334444", createdAt = now)
-    val alex = Person(3L, "Alex", messengerHandle = "alex.fb", createdAt = now)
+    val alex = Person(2L, "Alex", messengerHandle = "alex.fb", createdAt = now)
     val alice = Recipient("+8801712345678", "Alice")
     AutoTextTheme(dynamicColor = false) {
         ComposeScreenContent(
             state = ComposeUiState(
                 isLoaded = true,
-                platform = Platform.WHATSAPP,
-                installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM),
+                installedPlatforms = setOf(Platform.WHATSAPP, Platform.TELEGRAM, Platform.MESSENGER),
                 recipients = listOf(alice),
-                selectedPersonIds = listOf(3L),
+                selectedGroupIds = listOf(1L),
                 selectedGroupSummaries = listOf(
                     SelectedGroupSummary(
-                        groupWithMembers = GroupWithMembers(familyGroup, listOf(mom, dad)),
-                        eligibleMembers = listOf(mom, dad),
-                        incompatibleMembers = emptyList(),
+                        groupWithMembers = GroupWithMembers(familyGroup, listOf(mom, alex)),
+                        members = listOf(
+                            ResolvedGroupMember(
+                                person = mom,
+                                platforms = listOf(Platform.WHATSAPP),
+                                supportedPlatforms = listOf(Platform.WHATSAPP, Platform.WHATSAPP_BUSINESS, Platform.TELEGRAM),
+                                recipientsByPlatform = mapOf(Platform.WHATSAPP to Recipient("+15551112222", "Mom")),
+                                isIncluded = true,
+                            ),
+                            ResolvedGroupMember(
+                                person = alex,
+                                platforms = listOf(Platform.MESSENGER),
+                                supportedPlatforms = listOf(Platform.MESSENGER),
+                                recipientsByPlatform = mapOf(Platform.MESSENGER to Recipient("alex.fb", "Alex")),
+                                isIncluded = true,
+                            ),
+                        ),
                         excludedMemberIds = emptySet(),
                     ),
                 ),
-                resolvedIndividuals = listOf(ResolvedIndividualRecipient(alice, isCompatible = true)),
-                resolvedPeople = listOf(ResolvedSelectedPerson(alex, recipient = null)),
+                resolvedIndividuals = listOf(
+                    ResolvedIndividualRecipient(
+                        recipient = alice,
+                        platforms = listOf(Platform.WHATSAPP, Platform.TELEGRAM),
+                        supportedPlatforms = listOf(Platform.WHATSAPP, Platform.WHATSAPP_BUSINESS, Platform.TELEGRAM),
+                        isCompatible = true,
+                    ),
+                ),
+                recipientsByPlatform = mapOf(
+                    Platform.WHATSAPP to listOf(alice, Recipient("+15551112222", "Mom")),
+                    Platform.TELEGRAM to listOf(alice),
+                    Platform.MESSENGER to listOf(Recipient("alex.fb", "Alex")),
+                ),
+                activePlatforms = listOf(Platform.WHATSAPP, Platform.TELEGRAM, Platform.MESSENGER),
                 resolvedRecipients = listOf(
                     alice,
                     Recipient("+15551112222", "Mom"),
-                    Recipient("+15553334444", "Dad"),
+                    alice,
+                    Recipient("alex.fb", "Alex"),
                 ),
-                totalSkippedCount = 1,
-                text = "Meeting starts in 15 minutes.",
-                recurrenceOption = RecurrenceOption.WEEKLY,
-                weeklyDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
+                text = "Happy birthday! Wishing you a wonderful year ahead.",
+                recurrenceOption = RecurrenceOption.YEARLY,
             ),
             onBack = {},
-            onSelectPlatform = {},
             onEditRecipients = {},
             onRemoveRecipient = {},
             onTextChange = {},

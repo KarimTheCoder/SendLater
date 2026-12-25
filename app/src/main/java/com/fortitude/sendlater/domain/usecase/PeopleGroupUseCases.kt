@@ -169,11 +169,17 @@ class SavePerson(
                 relationship = draft.relationship,
             )
         } else {
+            val allPeople = repo.getAllPeople()
             val matchKey = Person.phoneMatchKeyOf(cleanPhone)
-            val matched = if (matchKey != null) {
-                repo.getAllPeople().firstOrNull { it.phoneMatchKey == matchKey }
-            } else {
-                null
+            val tgKey = cleanTelegram?.removePrefix("@")?.lowercase()
+            val msKey = cleanMessenger?.lowercase()
+            val matched = when {
+                matchKey != null -> allPeople.firstOrNull { it.phoneMatchKey == matchKey }
+                else -> null
+            } ?: tgKey?.let { key ->
+                allPeople.firstOrNull { it.telegramHandle?.trim()?.removePrefix("@")?.lowercase() == key }
+            } ?: msKey?.let { key ->
+                allPeople.firstOrNull { it.messengerHandle?.trim()?.lowercase() == key }
             }
             if (matched != null) {
                 matched.copy(
