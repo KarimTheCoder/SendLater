@@ -1,7 +1,12 @@
 package com.fortitude.sendlater.presentation.ui.home
 
+import android.Manifest
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,24 +18,37 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,6 +64,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,8 +76,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -67,8 +94,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fortitude.sendlater.R
+import com.fortitude.sendlater.domain.model.DeviceContactCandidate
 import com.fortitude.sendlater.domain.model.FailureReason
 import com.fortitude.sendlater.domain.model.MessageStatus
+import com.fortitude.sendlater.domain.model.Person
 import com.fortitude.sendlater.domain.model.Platform
 import com.fortitude.sendlater.domain.model.Recipient
 import com.fortitude.sendlater.domain.model.Recurrence
@@ -79,12 +108,15 @@ import com.fortitude.sendlater.presentation.ui.calendar.CalendarTab
 import com.fortitude.sendlater.presentation.ui.calendar.ComposePrefill
 import com.fortitude.sendlater.presentation.ui.groups.GroupsTab
 import com.fortitude.sendlater.presentation.ui.components.PlatformBadge
+import com.fortitude.sendlater.presentation.ui.components.PlatformIcon
+import com.fortitude.sendlater.presentation.ui.components.PlatformLogo
 import com.fortitude.sendlater.presentation.ui.components.ScheduledEmptyIllustration
 import com.fortitude.sendlater.presentation.ui.components.ScheduledMessageCard
 import com.fortitude.sendlater.presentation.ui.components.SendOutcomeChip
 import com.fortitude.sendlater.presentation.ui.components.failureReasonLabel
 import com.fortitude.sendlater.presentation.ui.components.formatInstant
 import com.fortitude.sendlater.presentation.ui.components.formatTopBarDate
+import com.fortitude.sendlater.presentation.ui.components.platformAccent
 import com.fortitude.sendlater.presentation.ui.theme.AutoTextTheme
 import com.fortitude.sendlater.presentation.ui.theme.Dimens
 import java.time.Instant
@@ -107,6 +139,16 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resumeFailedMessage by rememberUpdatedState(stringResource(R.string.snackbar_resumed_failed))
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        viewModel.onContactsPermissionResult()
+    }
+
+    BackHandler(enabled = state.selectedTab == HomeTab.HOME && state.contactSearchQuery.isNotBlank()) {
+        viewModel.clearContactSearch()
+    }
 
     LaunchedEffect(initialTab) {
         if (initialTab != HomeTab.HOME) {
@@ -159,6 +201,19 @@ fun HomeScreen(
         onTogglePause = viewModel::togglePause,
         onSettingsClick = onSettingsClick,
         onFixSetupClick = onFixSetupClick,
+        onContactSearchQueryChange = viewModel::updateContactSearchQuery,
+        onClearContactSearch = viewModel::clearContactSearch,
+        onContactSearchResultClick = { result ->
+            viewModel.stageComposeForSearchResult(result)
+            onOpenComposeFromSelection()
+        },
+        onQuickScheduleClick = { candidate ->
+            viewModel.stageComposeForQuickSchedule(candidate)
+            onOpenComposeFromSelection()
+        },
+        onRequestContactsPermission = {
+            contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+        },
         calendarContent = {
             CalendarTab(
                 onOpenComposePrefill = onOpenComposePrefill,
@@ -187,6 +242,11 @@ fun HomeScreenContent(
     onFixSetupClick: () -> Unit,
     modifier: Modifier = Modifier,
     onSelectScheduledSubTab: (ScheduledSubTab) -> Unit = {},
+    onContactSearchQueryChange: (String) -> Unit = {},
+    onClearContactSearch: () -> Unit = {},
+    onContactSearchResultClick: (HomeContactSearchResult) -> Unit = {},
+    onQuickScheduleClick: (HomeQuickScheduleCandidate) -> Unit = {},
+    onRequestContactsPermission: () -> Unit = {},
     calendarContent: @Composable () -> Unit = {},
     groupsContent: @Composable () -> Unit = {},
 ) {
@@ -233,6 +293,16 @@ fun HomeScreenContent(
             )
         },
         bottomBar = {
+            val pendingCount = state.pendingMessageCount
+            val scheduledBadgeCd = if (pendingCount > 0) {
+                pluralStringResource(
+                    R.plurals.home_tab_scheduled_pending_cd,
+                    pendingCount,
+                    pendingCount,
+                )
+            } else {
+                null
+            }
             NavigationBar {
                 HomeTab.entries.forEach { tab ->
                     val (icon, labelRes) = when (tab) {
@@ -244,7 +314,13 @@ fun HomeScreenContent(
                     NavigationBarItem(
                         selected = state.selectedTab == tab,
                         onClick = { onSelectTab(tab) },
-                        icon = { Icon(icon, contentDescription = null) },
+                        icon = {
+                            NavTabIcon(
+                                icon = icon,
+                                badgeCount = if (tab == HomeTab.SCHEDULED) pendingCount else 0,
+                                badgeContentDescription = if (tab == HomeTab.SCHEDULED) scheduledBadgeCd else null,
+                            )
+                        },
                         label = { Text(stringResource(labelRes)) },
                     )
                 }
@@ -281,13 +357,19 @@ fun HomeScreenContent(
                     }
 
                     when (state.selectedTab) {
-                        HomeTab.HOME -> ScheduledList(
-                            messages = state.messages,
-                            columns = columns,
+                        HomeTab.HOME -> HomeTabSection(
+                            query = state.contactSearchQuery,
+                            results = state.contactSearchResults,
+                            quickScheduleCandidate = state.quickScheduleCandidate,
+                            hasContactsPermission = state.hasContactsPermission,
+                            isLoadingContacts = state.isLoadingContacts,
                             bannerText = bannerText,
+                            onQueryChange = onContactSearchQueryChange,
+                            onClearQuery = onClearContactSearch,
+                            onResultClick = onContactSearchResultClick,
+                            onQuickScheduleClick = onQuickScheduleClick,
+                            onRequestContactsPermission = onRequestContactsPermission,
                             onFixSetupClick = onFixSetupClick,
-                            onMessageClick = onMessageClick,
-                            onTogglePause = onTogglePause,
                         )
                         HomeTab.SCHEDULED -> ScheduledTabSection(
                             selectedSubTab = state.selectedScheduledSubTab,
@@ -295,6 +377,8 @@ fun HomeScreenContent(
                             messages = state.messages,
                             history = state.history,
                             columns = columns,
+                            bannerText = bannerText,
+                            onFixSetupClick = onFixSetupClick,
                             onMessageClick = onMessageClick,
                             onTogglePause = onTogglePause,
                         )
@@ -308,12 +392,398 @@ fun HomeScreenContent(
 }
 
 @Composable
+private fun NavTabIcon(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    badgeCount: Int = 0,
+    badgeContentDescription: String? = null,
+) {
+    val badgeText = formatPendingBadgeCount(badgeCount)
+    if (badgeText == null) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = modifier,
+        )
+        return
+    }
+    BadgedBox(
+        modifier = modifier,
+        badge = {
+            Badge(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = if (badgeContentDescription != null) {
+                    Modifier.clearAndSetSemantics {
+                        contentDescription = badgeContentDescription
+                    }
+                } else {
+                    Modifier
+                },
+            ) {
+                Text(text = badgeText)
+            }
+        },
+    ) {
+        Icon(imageVector = icon, contentDescription = null)
+    }
+}
+
+@Composable
+private fun HomeTabSection(
+    query: String,
+    results: List<HomeContactSearchResult>,
+    quickScheduleCandidate: HomeQuickScheduleCandidate?,
+    hasContactsPermission: Boolean,
+    isLoadingContacts: Boolean,
+    bannerText: String?,
+    onQueryChange: (String) -> Unit,
+    onClearQuery: () -> Unit,
+    onResultClick: (HomeContactSearchResult) -> Unit,
+    onQuickScheduleClick: (HomeQuickScheduleCandidate) -> Unit,
+    onRequestContactsPermission: () -> Unit,
+    onFixSetupClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .widthIn(max = Dimens.MaxContentWidth)
+            .fillMaxSize(),
+    ) {
+        HomeContactSearchBar(
+            query = query,
+            onQueryChange = onQueryChange,
+            onClear = onClearQuery,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.SpaceLg, vertical = Dimens.SpaceSm),
+        )
+
+        if (query.isBlank()) {
+            if (bannerText != null) {
+                SetupBanner(
+                    text = bannerText,
+                    onFixSetupClick = onFixSetupClick,
+                    modifier = Modifier.padding(
+                        horizontal = Dimens.SpaceLg,
+                        vertical = Dimens.SpaceSm,
+                    ),
+                )
+            }
+            return
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(
+                top = Dimens.SpaceXs,
+                bottom = 88.dp,
+            ),
+        ) {
+            if (isLoadingContacts && results.isEmpty()) {
+                item("loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(Dimens.SpaceXl),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+
+            items(items = results, key = { it.key }) { result ->
+                HomeContactResultRow(
+                    result = result,
+                    onClick = { onResultClick(result) },
+                )
+            }
+
+            if (quickScheduleCandidate != null) {
+                item("quick_schedule") {
+                    HomeQuickScheduleRow(
+                        candidate = quickScheduleCandidate,
+                        onClick = { onQuickScheduleClick(quickScheduleCandidate) },
+                    )
+                }
+            }
+
+            if (!hasContactsPermission) {
+                item("contacts_permission") {
+                    HomeContactsPermissionCard(
+                        onGrantClick = onRequestContactsPermission,
+                        modifier = Modifier.padding(
+                            horizontal = Dimens.SpaceLg,
+                            vertical = Dimens.SpaceSm,
+                        ),
+                    )
+                }
+            }
+
+            if (!isLoadingContacts && results.isEmpty() && quickScheduleCandidate == null && hasContactsPermission) {
+                item("empty_search") {
+                    Text(
+                        text = stringResource(R.string.home_search_contacts_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Dimens.SpaceLg, vertical = Dimens.SpaceXl),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeContactSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    Surface(
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Dimens.SpaceLg, end = if (query.isNotEmpty()) Dimens.SpaceXs else Dimens.SpaceLg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = Dimens.SpaceSm),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.home_search_contacts_hint),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = onClear) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.select_recipients_clear_search_cd),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeContactResultRow(
+    result: HomeContactSearchResult,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val initial = result.displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = Dimens.SpaceLg, vertical = Dimens.SpaceMd),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = result.displayName,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (result.subtitle.isNotBlank()) {
+                Text(
+                    text = result.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (result.platforms.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                result.platforms.forEach { platform ->
+                    PlatformIcon(
+                        platform = platform,
+                        tint = platformAccent(platform),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickScheduleRow(
+    candidate: HomeQuickScheduleCandidate,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val typeLabel = when {
+        candidate.fromLink && candidate.inferredPlatform == Platform.WHATSAPP ->
+            stringResource(R.string.select_recipients_add_manual_whatsapp_link)
+        candidate.fromLink && candidate.inferredPlatform == Platform.TELEGRAM ->
+            stringResource(R.string.select_recipients_add_manual_telegram_link)
+        candidate.fromLink && candidate.inferredPlatform == Platform.MESSENGER ->
+            stringResource(R.string.select_recipients_add_manual_messenger_link)
+        candidate.isPhoneNumber ->
+            stringResource(R.string.select_recipients_add_manual_phone)
+        else ->
+            stringResource(R.string.select_recipients_add_manual_telegram)
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = Dimens.SpaceLg, vertical = Dimens.SpaceMd),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
+    ) {
+        if (candidate.inferredPlatform != null) {
+            PlatformLogo(
+                platform = candidate.inferredPlatform,
+                modifier = Modifier.size(40.dp),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PersonAdd,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.home_search_quick_schedule, candidate.recipient.address),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = typeLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeContactsPermissionCard(
+    onGrantClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimens.SpaceMd),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Contacts,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.home_search_contacts_permission_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = stringResource(R.string.home_search_contacts_permission_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            TextButton(onClick = onGrantClick) {
+                Text(text = stringResource(R.string.calendar_grant_action))
+            }
+        }
+    }
+}
+
+@Composable
 private fun ScheduledTabSection(
     selectedSubTab: ScheduledSubTab,
     onSelectSubTab: (ScheduledSubTab) -> Unit,
     messages: List<ScheduledMessage>,
     history: List<SendLog>,
     columns: Int,
+    bannerText: String?,
+    onFixSetupClick: () -> Unit,
     onMessageClick: (Long) -> Unit,
     onTogglePause: (ScheduledMessage) -> Unit,
 ) {
@@ -364,8 +834,8 @@ private fun ScheduledTabSection(
                 ScheduledSubTab.PENDING -> ScheduledList(
                     messages = messages,
                     columns = columns,
-                    bannerText = null,
-                    onFixSetupClick = {},
+                    bannerText = bannerText,
+                    onFixSetupClick = onFixSetupClick,
                     onMessageClick = onMessageClick,
                     onTogglePause = onTogglePause,
                 )
@@ -590,11 +1060,43 @@ private fun EmptyState(
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
+private fun NavTabIconBadgePreview() {
+    AutoTextTheme(dynamicColor = false) {
+        Surface {
+            Row(
+                modifier = Modifier.padding(Dimens.SpaceLg),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceXl),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NavTabIcon(
+                    icon = Icons.Filled.Schedule,
+                    badgeCount = 0,
+                )
+                NavTabIcon(
+                    icon = Icons.Filled.Schedule,
+                    badgeCount = 3,
+                    badgeContentDescription = "3 pending messages",
+                )
+                NavTabIcon(
+                    icon = Icons.Filled.Schedule,
+                    badgeCount = 120,
+                    badgeContentDescription = "120 pending messages",
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
 private fun HomeScheduledEmptyPreview() {
     AutoTextTheme(dynamicColor = false) {
         HomeScreenContent(
             state = HomeUiState(
                 isLoading = false,
+                selectedTab = HomeTab.SCHEDULED,
+                selectedScheduledSubTab = ScheduledSubTab.PENDING,
                 messages = emptyList(),
                 accessibilityEnabled = false,
                 today = LocalDate.of(2026, 12, 25),
@@ -613,7 +1115,7 @@ private fun HomeScheduledEmptyPreview() {
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun HomeScheduledPreview() {
+private fun HomeTabPreview() {
     val sample = ScheduledMessage(
         id = 1L,
         platform = Platform.WHATSAPP,
@@ -633,6 +1135,62 @@ private fun HomeScheduledPreview() {
                 isLoading = false,
                 messages = listOf(sample),
                 accessibilityEnabled = false,
+                today = LocalDate.of(2026, 12, 25),
+            ),
+            snackbarHostState = SnackbarHostState(),
+            onSelectTab = {},
+            onNewMessage = {},
+            onMessageClick = {},
+            onTogglePause = {},
+            onSettingsClick = {},
+            onFixSetupClick = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun HomeTabSearchingPreview() {
+    val savedPerson = Person(
+        id = 1L,
+        displayName = "Alice Rahman",
+        phoneNumber = "+8801712345678",
+        telegramHandle = "@alice_dev",
+        createdAt = Instant.parse("2026-12-01T00:00:00Z"),
+    )
+    val deviceContact = DeviceContactCandidate(
+        contactId = 2L,
+        displayName = "Alina Karim",
+        phoneNumber = "+8801812345678",
+        label = "Mobile",
+        availablePlatforms = setOf(Platform.WHATSAPP),
+    )
+    AutoTextTheme(dynamicColor = false) {
+        HomeScreenContent(
+            state = HomeUiState(
+                isLoading = false,
+                selectedTab = HomeTab.HOME,
+                contactSearchQuery = "ali",
+                contactSearchResults = listOf(
+                    HomeContactSearchResult.SavedPerson(
+                        person = savedPerson,
+                        subtitle = "+8801712345678 · @alice_dev",
+                        platforms = listOf(Platform.WHATSAPP, Platform.TELEGRAM),
+                    ),
+                    HomeContactSearchResult.DeviceContact(
+                        contact = deviceContact,
+                        subtitle = "+8801812345678 · Mobile",
+                        platforms = listOf(Platform.WHATSAPP),
+                    ),
+                ),
+                quickScheduleCandidate = HomeQuickScheduleCandidate(
+                    recipient = Recipient("+15551234567"),
+                    inferredPlatform = null,
+                    isPhoneNumber = true,
+                    fromLink = false,
+                ),
+                hasContactsPermission = false,
                 today = LocalDate.of(2026, 12, 25),
             ),
             snackbarHostState = SnackbarHostState(),

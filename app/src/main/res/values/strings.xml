@@ -95,6 +95,10 @@
     <!-- Home -->
     <string name="home_tab_home">Home</string>
     <string name="home_tab_scheduled">Scheduled</string>
+    <plurals name="home_tab_scheduled_pending_cd">
+        <item quantity="one">%d pending message</item>
+        <item quantity="other">%d pending messages</item>
+    </plurals>
     <string name="scheduled_tab_pending">Pending</string>
     <string name="scheduled_tab_history">History</string>
     <string name="home_settings_cd">Settings</string>
@@ -102,6 +106,11 @@
     <string name="home_banner_a11y_off">Auto-send service is off. Messages will prompt with a notification until enabled.</string>
     <string name="home_banner_exact_off">Exact alarms are off. Messages may arrive a few minutes late.</string>
     <string name="home_banner_fix">Fix setup</string>
+    <string name="home_search_contacts_hint">Search contacts…</string>
+    <string name="home_search_contacts_empty">No matching contacts</string>
+    <string name="home_search_contacts_permission_title">Search your phone contacts</string>
+    <string name="home_search_contacts_permission_body">Allow contacts access to find people from your device.</string>
+    <string name="home_search_quick_schedule">Schedule message to %1$s</string>
     <string name="home_empty_scheduled_title">No scheduled messages</string>
     <string name="home_empty_scheduled_body">Tap the message button to schedule a WhatsApp, Telegram, or Messenger text.</string>
     <string name="home_empty_history_title">No send history yet</string>
