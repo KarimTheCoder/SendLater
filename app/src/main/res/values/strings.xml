@@ -108,7 +108,6 @@
     <string name="home_empty_history_body">Completed and missed deliveries will appear here.</string>
     <string name="home_pause_cd">Pause schedule</string>
     <string name="home_resume_cd">Resume schedule</string>
-    <string name="home_delete_cd">Delete message</string>
     <string name="home_ask_badge">Ask first</string>
     <string name="dialog_delete_title">Delete scheduled message?</string>
     <string name="dialog_delete_body">This cancels the upcoming alarm and removes the message and its logs.</string>

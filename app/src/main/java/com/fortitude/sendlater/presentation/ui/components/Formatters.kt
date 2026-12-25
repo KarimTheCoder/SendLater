@@ -11,11 +11,13 @@ import com.fortitude.sendlater.domain.model.Platform
 import com.fortitude.sendlater.domain.model.Recurrence
 import com.fortitude.sendlater.domain.model.SendOutcome
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
+import java.util.Locale
 
 private val dateTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
@@ -24,6 +26,24 @@ private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime
 
 fun formatInstant(instant: Instant, zoneId: ZoneId = ZoneId.systemDefault()): String =
     dateTimeFormatter.format(instant.atZone(zoneId).toLocalDateTime())
+
+fun formatInstantShortYear(
+    instant: Instant,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String {
+    val dateTime = instant.atZone(zoneId).toLocalDateTime()
+    val datePart = DateTimeFormatter.ofPattern("MMM d ''yy", locale).format(dateTime)
+    val timePart = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+        .withLocale(locale)
+        .format(dateTime)
+    return "$datePart, $timePart"
+}
+
+fun formatTopBarDate(
+    date: LocalDate,
+    locale: Locale = Locale.getDefault(),
+): String = DateTimeFormatter.ofPattern("EEEE MMM yyyy", locale).format(date)
 
 fun formatDate(dateTime: LocalDateTime): String = dateFormatter.format(dateTime)
 

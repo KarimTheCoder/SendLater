@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -46,6 +47,7 @@ class HomeViewModelTest {
         setMessagePaused = SetMessagePaused(repo, scheduler, time),
         deleteScheduledMessage = DeleteScheduledMessage(repo, scheduler),
         capabilities = capabilities,
+        time = time,
     )
 
     private suspend fun insertSample(): ScheduledMessage {
@@ -89,6 +91,7 @@ class HomeViewModelTest {
             assertFalse(initial.accessibilityEnabled)
             assertEquals(HomeTab.HOME, initial.selectedTab)
             assertEquals(ScheduledSubTab.PENDING, initial.selectedScheduledSubTab)
+            assertEquals(LocalDate.of(2026, 12, 2), initial.today)
             assertEquals(listOf(sample), initial.messages)
 
             vm.selectTab(HomeTab.GROUPS)
@@ -98,8 +101,11 @@ class HomeViewModelTest {
             assertEquals(HomeTab.SCHEDULED, awaitItem().selectedTab)
 
             capabilities.accessibilityEnabled = true
+            time.instant = LocalDateTime.parse("2026-12-03T09:00").atZone(zone).toInstant()
             vm.refreshCapabilities()
-            assertTrue(awaitItem().accessibilityEnabled)
+            val refreshed = awaitItem()
+            assertTrue(refreshed.accessibilityEnabled)
+            assertEquals(LocalDate.of(2026, 12, 3), refreshed.today)
         }
     }
 

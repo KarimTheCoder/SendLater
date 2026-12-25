@@ -1,6 +1,7 @@
 package com.fortitude.sendlater.presentation.ui.home
 
 import android.content.res.Configuration
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -20,16 +22,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WarningAmber
@@ -49,7 +46,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,17 +77,18 @@ import com.fortitude.sendlater.domain.model.SendLog
 import com.fortitude.sendlater.domain.model.SendOutcome
 import com.fortitude.sendlater.presentation.ui.calendar.CalendarTab
 import com.fortitude.sendlater.presentation.ui.calendar.ComposePrefill
-import com.fortitude.sendlater.presentation.ui.components.MessageStatusChip
 import com.fortitude.sendlater.presentation.ui.groups.GroupsTab
 import com.fortitude.sendlater.presentation.ui.components.PlatformBadge
 import com.fortitude.sendlater.presentation.ui.components.ScheduledEmptyIllustration
+import com.fortitude.sendlater.presentation.ui.components.ScheduledMessageCard
 import com.fortitude.sendlater.presentation.ui.components.SendOutcomeChip
 import com.fortitude.sendlater.presentation.ui.components.failureReasonLabel
 import com.fortitude.sendlater.presentation.ui.components.formatInstant
-import com.fortitude.sendlater.presentation.ui.components.recurrenceLabel
+import com.fortitude.sendlater.presentation.ui.components.formatTopBarDate
 import com.fortitude.sendlater.presentation.ui.theme.AutoTextTheme
 import com.fortitude.sendlater.presentation.ui.theme.Dimens
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -159,7 +157,6 @@ fun HomeScreen(
         onNewMessage = onNewMessage,
         onMessageClick = onMessageClick,
         onTogglePause = viewModel::togglePause,
-        onRequestDelete = viewModel::requestDelete,
         onSettingsClick = onSettingsClick,
         onFixSetupClick = onFixSetupClick,
         calendarContent = {
@@ -186,7 +183,6 @@ fun HomeScreenContent(
     onNewMessage: () -> Unit,
     onMessageClick: (Long) -> Unit,
     onTogglePause: (ScheduledMessage) -> Unit,
-    onRequestDelete: (Long) -> Unit,
     onSettingsClick: () -> Unit,
     onFixSetupClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -199,7 +195,33 @@ fun HomeScreenContent(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.app_logo),
+                            contentDescription = null,
+                            modifier = Modifier.size(34.dp),
+                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = formatTopBarDate(state.today),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = onSettingsClick) {
                         Icon(
@@ -266,7 +288,6 @@ fun HomeScreenContent(
                             onFixSetupClick = onFixSetupClick,
                             onMessageClick = onMessageClick,
                             onTogglePause = onTogglePause,
-                            onRequestDelete = onRequestDelete,
                         )
                         HomeTab.SCHEDULED -> ScheduledTabSection(
                             selectedSubTab = state.selectedScheduledSubTab,
@@ -276,7 +297,6 @@ fun HomeScreenContent(
                             columns = columns,
                             onMessageClick = onMessageClick,
                             onTogglePause = onTogglePause,
-                            onRequestDelete = onRequestDelete,
                         )
                         HomeTab.CALENDAR -> calendarContent()
                         HomeTab.GROUPS -> groupsContent()
@@ -296,7 +316,6 @@ private fun ScheduledTabSection(
     columns: Int,
     onMessageClick: (Long) -> Unit,
     onTogglePause: (ScheduledMessage) -> Unit,
-    onRequestDelete: (Long) -> Unit,
 ) {
     val pagerState = rememberPagerState(
         initialPage = selectedSubTab.ordinal,
@@ -349,7 +368,6 @@ private fun ScheduledTabSection(
                     onFixSetupClick = {},
                     onMessageClick = onMessageClick,
                     onTogglePause = onTogglePause,
-                    onRequestDelete = onRequestDelete,
                 )
                 ScheduledSubTab.HISTORY -> HistoryList(
                     history = history,
@@ -369,7 +387,6 @@ private fun ScheduledList(
     onFixSetupClick: () -> Unit,
     onMessageClick: (Long) -> Unit,
     onTogglePause: (ScheduledMessage) -> Unit,
-    onRequestDelete: (Long) -> Unit,
 ) {
     if (messages.isEmpty()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -410,7 +427,6 @@ private fun ScheduledList(
                 message = message,
                 onClick = { onMessageClick(message.id) },
                 onTogglePause = { onTogglePause(message) },
-                onDelete = { onRequestDelete(message.id) },
             )
         }
     }
@@ -478,108 +494,6 @@ private fun SetupBanner(
             )
             TextButton(onClick = onFixSetupClick) {
                 Text(text = stringResource(R.string.home_banner_fix))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScheduledMessageCard(
-    message: ScheduledMessage,
-    onClick: () -> Unit,
-    onTogglePause: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(Dimens.SpaceLg),
-            verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlatformBadge(platform = message.platform)
-                MessageStatusChip(status = message.status)
-            }
-
-            Text(
-                text = message.recipients.joinToString(", ") { it.label },
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
-            ) {
-                Icon(
-                    imageVector = if (message.isRecurring) Icons.Filled.Repeat else Icons.Filled.Schedule,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    val timeText = formatInstant(message.nextFireAt ?: message.anchorInstant, message.zoneId)
-                    Text(
-                        text = timeText,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Text(
-                        text = recurrenceLabel(message.recurrence),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                if (message.askBeforeSend) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(6.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_ask_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-
-                if (message.status == MessageStatus.SCHEDULED || message.status == MessageStatus.PAUSED) {
-                    val isPaused = message.status == MessageStatus.PAUSED
-                    IconButton(onClick = onTogglePause) {
-                        Icon(
-                            imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                            contentDescription = stringResource(
-                                if (isPaused) R.string.home_resume_cd else R.string.home_pause_cd,
-                            ),
-                        )
-                    }
-                }
-
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = stringResource(R.string.home_delete_cd),
-                    )
-                }
             }
         }
     }
@@ -683,13 +597,13 @@ private fun HomeScheduledEmptyPreview() {
                 isLoading = false,
                 messages = emptyList(),
                 accessibilityEnabled = false,
+                today = LocalDate.of(2026, 12, 25),
             ),
             snackbarHostState = SnackbarHostState(),
             onSelectTab = {},
             onNewMessage = {},
             onMessageClick = {},
             onTogglePause = {},
-            onRequestDelete = {},
             onSettingsClick = {},
             onFixSetupClick = {},
         )
@@ -719,13 +633,13 @@ private fun HomeScheduledPreview() {
                 isLoading = false,
                 messages = listOf(sample),
                 accessibilityEnabled = false,
+                today = LocalDate.of(2026, 12, 25),
             ),
             snackbarHostState = SnackbarHostState(),
             onSelectTab = {},
             onNewMessage = {},
             onMessageClick = {},
             onTogglePause = {},
-            onRequestDelete = {},
             onSettingsClick = {},
             onFixSetupClick = {},
         )
@@ -756,13 +670,13 @@ private fun HomeScheduledPendingPreview() {
                 selectedTab = HomeTab.SCHEDULED,
                 selectedScheduledSubTab = ScheduledSubTab.PENDING,
                 messages = listOf(sample),
+                today = LocalDate.of(2026, 12, 25),
             ),
             snackbarHostState = SnackbarHostState(),
             onSelectTab = {},
             onNewMessage = {},
             onMessageClick = {},
             onTogglePause = {},
-            onRequestDelete = {},
             onSettingsClick = {},
             onFixSetupClick = {},
         )
@@ -790,13 +704,13 @@ private fun HomeHistoryPreview() {
                 selectedTab = HomeTab.SCHEDULED,
                 selectedScheduledSubTab = ScheduledSubTab.HISTORY,
                 history = listOf(log),
+                today = LocalDate.of(2026, 12, 25),
             ),
             snackbarHostState = SnackbarHostState(),
             onSelectTab = {},
             onNewMessage = {},
             onMessageClick = {},
             onTogglePause = {},
-            onRequestDelete = {},
             onSettingsClick = {},
             onFixSetupClick = {},
         )

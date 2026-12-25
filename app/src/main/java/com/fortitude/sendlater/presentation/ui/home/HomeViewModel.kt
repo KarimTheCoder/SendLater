@@ -6,6 +6,7 @@ import com.fortitude.sendlater.domain.gateway.SystemCapabilities
 import com.fortitude.sendlater.domain.model.MessageStatus
 import com.fortitude.sendlater.domain.model.ScheduledMessage
 import com.fortitude.sendlater.domain.model.SendLog
+import com.fortitude.sendlater.domain.time.TimeProvider
 import com.fortitude.sendlater.domain.usecase.DeleteScheduledMessage
 import com.fortitude.sendlater.domain.usecase.ObserveSendHistory
 import com.fortitude.sendlater.domain.usecase.ObserveUpcomingScheduledMessages
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 enum class HomeTab {
@@ -47,6 +49,13 @@ data class HomeUiState(
     val accessibilityEnabled: Boolean = true,
     val exactAlarmsEnabled: Boolean = true,
     val pendingDeleteId: Long? = null,
+    val today: LocalDate = LocalDate.now(),
+)
+
+private data class EnvironmentSnapshot(
+    val accessibilityEnabled: Boolean,
+    val exactAlarmsEnabled: Boolean,
+    val today: LocalDate,
 )
 
 @HiltViewModel
@@ -56,12 +65,13 @@ class HomeViewModel @Inject constructor(
     private val setMessagePaused: SetMessagePaused,
     private val deleteScheduledMessage: DeleteScheduledMessage,
     private val capabilities: SystemCapabilities,
+    private val time: TimeProvider,
 ) : ViewModel() {
 
     private val selectedTab = MutableStateFlow(HomeTab.HOME)
     private val selectedScheduledSubTab = MutableStateFlow(ScheduledSubTab.PENDING)
     private val pendingDeleteId = MutableStateFlow<Long?>(null)
-    private val capabilityFlags = MutableStateFlow(readCapabilities())
+    private val environment = MutableStateFlow(readEnvironment())
 
     private val _events = MutableSharedFlow<HomeEvent>()
     val events: SharedFlow<HomeEvent> = _events.asSharedFlow()
@@ -72,18 +82,19 @@ class HomeViewModel @Inject constructor(
         observeUpcomingScheduledMessages(),
         observeSendHistory(),
         tabSelection,
-        capabilityFlags,
+        environment,
         pendingDeleteId,
-    ) { messages, history, (tab, scheduledSubTab), caps, deleteId ->
+    ) { messages, history, (tab, scheduledSubTab), env, deleteId ->
         HomeUiState(
             isLoading = false,
             selectedTab = tab,
             selectedScheduledSubTab = scheduledSubTab,
             messages = messages,
             history = history,
-            accessibilityEnabled = caps.first,
-            exactAlarmsEnabled = caps.second,
+            accessibilityEnabled = env.accessibilityEnabled,
+            exactAlarmsEnabled = env.exactAlarmsEnabled,
             pendingDeleteId = deleteId,
+            today = env.today,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -92,7 +103,7 @@ class HomeViewModel @Inject constructor(
     )
 
     fun refreshCapabilities() {
-        capabilityFlags.value = readCapabilities()
+        environment.value = readEnvironment()
     }
 
     fun selectTab(tab: HomeTab) {
@@ -129,6 +140,9 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun readCapabilities(): Pair<Boolean, Boolean> =
-        capabilities.isAccessibilityServiceEnabled() to capabilities.canScheduleExactAlarms()
+    private fun readEnvironment(): EnvironmentSnapshot = EnvironmentSnapshot(
+        accessibilityEnabled = capabilities.isAccessibilityServiceEnabled(),
+        exactAlarmsEnabled = capabilities.canScheduleExactAlarms(),
+        today = time.now().atZone(time.zone()).toLocalDate(),
+    )
 }

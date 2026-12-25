@@ -75,29 +75,39 @@ fun PlatformIcon(
 }
 
 @Composable
+fun PlatformLogo(
+    platform: Platform,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+) {
+    val accent = platformAccent(platform)
+    Box(
+        modifier = modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        PlatformIcon(
+            platform = platform,
+            tint = accent,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
 fun PlatformBadge(
     platform: Platform,
     modifier: Modifier = Modifier,
 ) {
-    val accent = platformAccent(platform)
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            PlatformIcon(
-                platform = platform,
-                tint = accent,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        PlatformLogo(platform = platform)
         Text(
             text = platformName(platform),
             style = MaterialTheme.typography.labelLarge,
