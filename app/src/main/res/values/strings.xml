@@ -120,8 +120,7 @@
     <string name="snackbar_resumed_failed">Cannot resume: scheduled time has already passed.</string>
 
     <!-- Compose Screen -->
-    <string name="compose_title_new">Schedule message</string>
-    <string name="compose_title_edit">Edit message</string>
+    <string name="compose_title">Compose</string>
     <string name="compose_platform_label">Messenger app</string>
     <string name="compose_pick_platform_title">Choose messaging app</string>
     <string name="compose_platform_requires_phone">Requires a phone number</string>

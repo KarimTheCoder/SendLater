@@ -7,15 +7,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -311,9 +318,9 @@ fun ComposeScreenContent(
             TopAppBar(
                 title = {
                     Text(
-                        text = stringResource(
-                            if (state.editingId != null) R.string.compose_title_edit else R.string.compose_title_new,
-                        ),
+                        text = stringResource(R.string.compose_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
@@ -324,7 +331,44 @@ fun ComposeScreenContent(
                         )
                     }
                 },
+                actions = {
+                    if (state.isLoaded) {
+                        OutlinedButton(
+                            onClick = onEditRecipients,
+                            contentPadding = PaddingValues(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceXs),
+                            modifier = Modifier.padding(end = Dimens.SpaceMd),
+                        ) {
+                            Icon(
+                                imageVector = if (state.hasAnySelection) Icons.Filled.Edit else Icons.Filled.PersonAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(Dimens.SpaceXs))
+                            Text(
+                                text = stringResource(
+                                    if (state.hasAnySelection) {
+                                        R.string.compose_edit_recipients
+                                    } else {
+                                        R.string.compose_add_recipients
+                                    },
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
             )
+        },
+        bottomBar = {
+            if (state.isLoaded) {
+                ComposeBottomBar(
+                    askBeforeSend = state.askBeforeSend,
+                    isSaving = state.isSaving,
+                    onAskBeforeSendChange = onAskBeforeSendChange,
+                    onSave = onSave,
+                )
+            }
         },
     ) { padding ->
         if (!state.isLoaded) {
@@ -342,7 +386,9 @@ fun ComposeScreenContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(
@@ -350,11 +396,10 @@ fun ComposeScreenContent(
                     .widthIn(max = Dimens.MaxContentWidth)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(Dimens.SpaceLg),
+                    .padding(vertical = Dimens.SpaceSm),
                 verticalArrangement = Arrangement.spacedBy(Dimens.SpaceLg),
             ) {
                 RecipientsSection(
-                    hasAnySelection = state.hasAnySelection,
                     resolvedIndividuals = state.resolvedIndividuals,
                     resolvedPeople = state.resolvedPeople,
                     groupSummaries = state.selectedGroupSummaries,
@@ -362,7 +407,6 @@ fun ComposeScreenContent(
                     resolvedCount = state.resolvedRecipients.size,
                     totalSkippedCount = state.totalSkippedCount,
                     validationErrors = state.validationErrors,
-                    onEditRecipients = onEditRecipients,
                     onInspectGroup = onInspectGroup,
                     onPickRecipientPlatform = onPickRecipientPlatform,
                     onPickPersonPlatform = onPickPersonPlatform,
@@ -379,12 +423,14 @@ fun ComposeScreenContent(
                     onTextChange = onTextChange,
                     onApplyTemplate = onApplyTemplate,
                     onRelationshipClick = onRelationshipClick,
+                    modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
                 )
 
                 DateTimeSection(
                     state = state,
                     onDateClick = onDateClick,
                     onTimeClick = onTimeClick,
+                    modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
                 )
 
                 RecurrenceSection(
@@ -393,7 +439,36 @@ fun ComposeScreenContent(
                     onSelect = onSelectRecurrence,
                     onToggleDay = onToggleWeeklyDay,
                 )
+            }
+        }
+    }
+}
 
+@Composable
+private fun ComposeBottomBar(
+    askBeforeSend: Boolean,
+    isSaving: Boolean,
+    onAskBeforeSendChange: (Boolean) -> Unit,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        tonalElevation = 3.dp,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = Dimens.MaxContentWidth)
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.SpaceLg, vertical = Dimens.SpaceMd),
+                verticalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -411,28 +486,25 @@ fun ComposeScreenContent(
                         )
                     }
                     Switch(
-                        checked = state.askBeforeSend,
+                        checked = askBeforeSend,
                         onCheckedChange = onAskBeforeSendChange,
                     )
                 }
 
                 Button(
                     onClick = onSave,
-                    enabled = !state.isSaving,
+                    enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(text = stringResource(R.string.compose_save))
                 }
-                Spacer(Modifier.height(Dimens.SpaceLg))
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecipientsSection(
-    hasAnySelection: Boolean,
     resolvedIndividuals: List<ResolvedIndividualRecipient>,
     resolvedPeople: List<ResolvedSelectedPerson>,
     groupSummaries: List<SelectedGroupSummary>,
@@ -440,7 +512,6 @@ private fun RecipientsSection(
     resolvedCount: Int,
     totalSkippedCount: Int,
     validationErrors: Set<ValidationError>,
-    onEditRecipients: () -> Unit,
     onInspectGroup: (Long) -> Unit,
     onPickRecipientPlatform: (Recipient) -> Unit,
     onPickPersonPlatform: (Long) -> Unit,
@@ -449,41 +520,25 @@ private fun RecipientsSection(
     onRemoveRecipient: (Recipient) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.compose_recipients_label),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            OutlinedButton(onClick = onEditRecipients) {
-                Icon(
-                    imageVector = if (hasAnySelection) Icons.Filled.Edit else Icons.Filled.PersonAdd,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(Dimens.SpaceXs))
-                Text(
-                    text = stringResource(
-                        if (hasAnySelection) R.string.compose_edit_recipients else R.string.compose_add_recipients,
-                    ),
-                )
-            }
-        }
+        Text(
+            text = stringResource(R.string.compose_recipients_label),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
+        )
 
         if (ValidationError.INVALID_RECIPIENT in validationErrors) {
             Text(
                 text = stringResource(R.string.err_invalid_recipient),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
             )
         } else if (ValidationError.NO_RECIPIENTS in validationErrors) {
             Text(
                 text = stringResource(R.string.err_no_recipients),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
             )
         }
 
@@ -495,11 +550,15 @@ private fun RecipientsSection(
                 trailingIconColor = MaterialTheme.colorScheme.onErrorContainer,
             )
 
-            FlowRow(
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = Dimens.SpaceLg),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
-                verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
             ) {
-                groupSummaries.forEach { summary ->
+                items(
+                    items = groupSummaries,
+                    key = { "group_${it.groupWithMembers.group.id}" },
+                ) { summary ->
                     val group = summary.groupWithMembers.group
                     val countLabel = if (summary.includedCount == summary.eligibleCount && summary.incompatibleCount == 0) {
                         "${group.name} (${summary.includedCount})"
@@ -521,7 +580,11 @@ private fun RecipientsSection(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(countLabel)
+                                Text(
+                                    text = countLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                                 if (summary.activePlatforms.isNotEmpty()) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -551,7 +614,10 @@ private fun RecipientsSection(
                     )
                 }
 
-                resolvedPeople.forEach { resolved ->
+                items(
+                    items = resolvedPeople,
+                    key = { "person_${it.person.id}" },
+                ) { resolved ->
                     val person = resolved.person
                     val compatible = resolved.isCompatible
                     if (compatible) {
@@ -563,7 +629,11 @@ private fun RecipientsSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text(person.displayName)
+                                    Text(
+                                        text = person.displayName,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -605,7 +675,11 @@ private fun RecipientsSection(
                                 )
                             },
                             label = {
-                                Text(stringResource(R.string.compose_person_no_methods, person.displayName))
+                                Text(
+                                    text = stringResource(R.string.compose_person_no_methods, person.displayName),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             },
                             trailingIcon = {
                                 Icon(
@@ -621,7 +695,10 @@ private fun RecipientsSection(
                     }
                 }
 
-                resolvedIndividuals.forEach { item ->
+                items(
+                    items = resolvedIndividuals,
+                    key = { "direct_${it.recipient.address}" },
+                ) { item ->
                     val recipient = item.recipient
                     val compatible = item.isCompatible
                     if (compatible) {
@@ -633,7 +710,11 @@ private fun RecipientsSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text(recipient.label)
+                                    Text(
+                                        text = recipient.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -675,7 +756,11 @@ private fun RecipientsSection(
                                 )
                             },
                             label = {
-                                Text(stringResource(R.string.compose_recipient_invalid, recipient.label))
+                                Text(
+                                    text = stringResource(R.string.compose_recipient_invalid, recipient.label),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             },
                             trailingIcon = {
                                 Icon(
@@ -712,6 +797,7 @@ private fun RecipientsSection(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
+                modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
             )
         }
 
@@ -720,6 +806,7 @@ private fun RecipientsSection(
                 text = stringResource(R.string.compose_messenger_beta_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
             )
         }
     }
@@ -735,8 +822,12 @@ private fun MessageSection(
     onTextChange: (String) -> Unit,
     onApplyTemplate: (MessageTemplate) -> Unit,
     onRelationshipClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs)) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+    ) {
         Text(
             text = stringResource(R.string.compose_message_label),
             style = MaterialTheme.typography.titleSmall,
@@ -823,8 +914,12 @@ private fun DateTimeSection(
     state: ComposeUiState,
     onDateClick: () -> Unit,
     onTimeClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+    ) {
         Text(
             text = stringResource(R.string.compose_when_label),
             style = MaterialTheme.typography.titleSmall,
@@ -858,24 +953,32 @@ private fun DateTimeSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecurrenceSection(
     selected: RecurrenceOption,
     weeklyDays: Set<DayOfWeek>,
     onSelect: (RecurrenceOption) -> Unit,
     onToggleDay: (DayOfWeek) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+    ) {
         Text(
             text = stringResource(R.string.compose_repeat_label),
             style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = Dimens.SpaceLg),
         )
-        FlowRow(
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = Dimens.SpaceLg),
             horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
-            verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
         ) {
-            RecurrenceOption.entries.forEach { option ->
+            items(
+                items = RecurrenceOption.entries,
+                key = { it.name },
+            ) { option ->
                 val label = when (option) {
                     RecurrenceOption.NONE -> stringResource(R.string.recurrence_none)
                     RecurrenceOption.DAILY -> stringResource(R.string.recurrence_daily)
@@ -886,21 +989,25 @@ private fun RecurrenceSection(
                 FilterChip(
                     selected = selected == option,
                     onClick = { onSelect(option) },
-                    label = { Text(label) },
+                    label = { Text(text = label, maxLines = 1) },
                 )
             }
         }
         if (selected == RecurrenceOption.WEEKLY) {
             val locale = LocalLocale.current.platformLocale
-            FlowRow(
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = Dimens.SpaceLg),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
-                verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
             ) {
-                DayOfWeek.entries.forEach { day ->
+                items(
+                    items = DayOfWeek.entries,
+                    key = { it.name },
+                ) { day ->
                     FilterChip(
                         selected = day in weeklyDays,
                         onClick = { onToggleDay(day) },
-                        label = { Text(day.getDisplayName(TextStyle.NARROW, locale)) },
+                        label = { Text(text = day.getDisplayName(TextStyle.NARROW, locale), maxLines = 1) },
                     )
                 }
             }
