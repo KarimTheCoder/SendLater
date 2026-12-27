@@ -5,9 +5,11 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ViewWeek
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -83,8 +86,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +99,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fortitude.sendlater.R
+import com.fortitude.sendlater.domain.model.CalendarViewMode
 import com.fortitude.sendlater.domain.model.DeviceContactCandidate
 import com.fortitude.sendlater.domain.model.FailureReason
 import com.fortitude.sendlater.domain.model.MessageStatus
@@ -105,6 +111,7 @@ import com.fortitude.sendlater.domain.model.ScheduledMessage
 import com.fortitude.sendlater.domain.model.SendLog
 import com.fortitude.sendlater.domain.model.SendOutcome
 import com.fortitude.sendlater.presentation.ui.calendar.CalendarTab
+import com.fortitude.sendlater.presentation.ui.calendar.CalendarViewModel
 import com.fortitude.sendlater.presentation.ui.calendar.ComposePrefill
 import com.fortitude.sendlater.presentation.ui.groups.GroupsTab
 import com.fortitude.sendlater.presentation.ui.components.PlatformBadge
@@ -139,6 +146,12 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resumeFailedMessage by rememberUpdatedState(stringResource(R.string.snackbar_resumed_failed))
+    val calendarViewModel: CalendarViewModel? = if (state.selectedTab == HomeTab.CALENDAR) {
+        hiltViewModel()
+    } else {
+        null
+    }
+    val calendarState = calendarViewModel?.uiState?.collectAsStateWithLifecycle()?.value
 
     val contactsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -214,10 +227,14 @@ fun HomeScreen(
         onRequestContactsPermission = {
             contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
         },
+        calendarViewMode = calendarState?.viewMode ?: CalendarViewMode.HORIZONTAL_DAY,
+        showCalendarViewSwitcher = state.selectedTab == HomeTab.CALENDAR && (calendarState?.hasAnyPermission == true),
+        onSelectCalendarViewMode = { mode -> calendarViewModel?.setViewMode(mode) },
         calendarContent = {
             CalendarTab(
                 onOpenComposePrefill = onOpenComposePrefill,
                 onOpenScheduledMessage = onMessageClick,
+                viewModel = requireNotNull(calendarViewModel),
             )
         },
         groupsContent = {
@@ -247,6 +264,9 @@ fun HomeScreenContent(
     onContactSearchResultClick: (HomeContactSearchResult) -> Unit = {},
     onQuickScheduleClick: (HomeQuickScheduleCandidate) -> Unit = {},
     onRequestContactsPermission: () -> Unit = {},
+    calendarViewMode: CalendarViewMode = CalendarViewMode.HORIZONTAL_DAY,
+    showCalendarViewSwitcher: Boolean = false,
+    onSelectCalendarViewMode: (CalendarViewMode) -> Unit = {},
     calendarContent: @Composable () -> Unit = {},
     groupsContent: @Composable () -> Unit = {},
 ) {
@@ -283,6 +303,13 @@ fun HomeScreenContent(
                     }
                 },
                 actions = {
+                    if (showCalendarViewSwitcher) {
+                        CalendarViewModeSwitcher(
+                            selectedMode = calendarViewMode,
+                            onSelectMode = onSelectCalendarViewMode,
+                            modifier = Modifier.padding(end = Dimens.SpaceXs),
+                        )
+                    }
                     IconButton(onClick = onSettingsClick) {
                         Icon(
                             imageVector = Icons.Filled.Settings,
@@ -327,11 +354,13 @@ fun HomeScreenContent(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onNewMessage) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Message,
-                    contentDescription = stringResource(R.string.home_new_message_cd),
-                )
+            if (state.selectedTab != HomeTab.CALENDAR) {
+                FloatingActionButton(onClick = onNewMessage) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Message,
+                        contentDescription = stringResource(R.string.home_new_message_cd),
+                    )
+                }
             }
         },
     ) { padding ->
@@ -388,6 +417,78 @@ fun HomeScreenContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CalendarViewModeSwitcher(
+    selectedMode: CalendarViewMode,
+    onSelectMode: (CalendarViewMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            CalendarViewModeSegment(
+                selected = selectedMode == CalendarViewMode.HORIZONTAL_DAY,
+                icon = Icons.Filled.ViewWeek,
+                contentDescription = stringResource(R.string.calendar_view_horizontal_cd),
+                onClick = { onSelectMode(CalendarViewMode.HORIZONTAL_DAY) },
+            )
+            CalendarViewModeSegment(
+                selected = selectedMode == CalendarViewMode.MONTH,
+                icon = Icons.Filled.CalendarMonth,
+                contentDescription = stringResource(R.string.calendar_view_month_cd),
+                onClick = { onSelectMode(CalendarViewMode.MONTH) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalendarViewModeSegment(
+    selected: Boolean,
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val bgColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val tint = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier
+            .size(width = 38.dp, height = 34.dp)
+            .clip(CircleShape)
+            .background(bgColor)
+            .semantics { this.contentDescription = contentDescription }
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -1237,6 +1338,42 @@ private fun HomeScheduledPendingPreview() {
             onTogglePause = {},
             onSettingsClick = {},
             onFixSetupClick = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun HomeCalendarSwitcherPreview() {
+    AutoTextTheme(dynamicColor = false) {
+        HomeScreenContent(
+            state = HomeUiState(
+                isLoading = false,
+                selectedTab = HomeTab.CALENDAR,
+                today = LocalDate.of(2026, 12, 25),
+            ),
+            snackbarHostState = SnackbarHostState(),
+            onSelectTab = {},
+            onNewMessage = {},
+            onMessageClick = {},
+            onTogglePause = {},
+            onSettingsClick = {},
+            onFixSetupClick = {},
+            calendarViewMode = CalendarViewMode.HORIZONTAL_DAY,
+            showCalendarViewSwitcher = true,
+            calendarContent = {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Calendar tab content",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
         )
     }
 }

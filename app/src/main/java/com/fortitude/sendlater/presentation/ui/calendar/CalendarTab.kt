@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +50,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -59,9 +62,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +83,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fortitude.sendlater.R
+import com.fortitude.sendlater.domain.model.CalendarViewMode
 import com.fortitude.sendlater.domain.model.DateSource
 import com.fortitude.sendlater.domain.model.GroupSuggestion
 import com.fortitude.sendlater.domain.model.HiddenDateRule
@@ -97,6 +103,8 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.launch
 
 private val occurrenceFormatter: DateTimeFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 
@@ -170,6 +178,7 @@ fun CalendarTab(
         },
         onPreviousMonth = viewModel::previousMonth,
         onNextMonth = viewModel::nextMonth,
+        onVisibleMonthChange = viewModel::setVisibleMonth,
         onJumpToToday = viewModel::jumpToToday,
         onSelectDate = viewModel::selectDate,
         onSelectFilter = viewModel::selectFilter,
@@ -211,6 +220,7 @@ fun CalendarTabContent(
     onIgnorePermanently: (UpcomingImportantDate) -> Unit,
     onUnhide: (UpcomingImportantDate) -> Unit,
     modifier: Modifier = Modifier,
+    onVisibleMonthChange: (YearMonth) -> Unit = {},
     onSelectFilter: (CalendarFilter) -> Unit = {},
     onOpenScheduledMessages: ((UpcomingImportantDate) -> Unit)? = null,
     onRelationshipClick: (UpcomingImportantDate) -> Unit = {},
@@ -234,12 +244,53 @@ fun CalendarTabContent(
         return
     }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.viewMode) {
+        listState.scrollToItem(0)
+    }
+
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (state.viewMode == CalendarViewMode.HORIZONTAL_DAY) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    HorizontalDayStrip(
+                        today = state.today,
+                        selectedMonth = state.selectedMonth,
+                        selectedDate = state.selectedDate,
+                        dateMarkers = state.dateMarkers,
+                        onJumpToToday = onJumpToToday,
+                        onSelectDate = onSelectDate,
+                        onVisibleMonthChange = onVisibleMonthChange,
+                        modifier = Modifier
+                            .widthIn(max = Dimens.MaxContentWidth)
+                            .fillMaxWidth(),
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier
+                .weight(1f)
                 .widthIn(max = Dimens.MaxContentWidth)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(Dimens.SpaceLg),
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = Dimens.SpaceLg,
+                top = Dimens.SpaceMd,
+                end = Dimens.SpaceLg,
+                bottom = Dimens.SpaceXl,
+            ),
             verticalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
         ) {
             if (!state.hasContactsPermission) {
@@ -258,17 +309,19 @@ fun CalendarTabContent(
                 }
             }
 
-            item("month_grid") {
-                MonthCalendarGrid(
-                    month = state.selectedMonth,
-                    today = state.today,
-                    selectedDate = state.selectedDate,
-                    markers = state.dayMarkers,
-                    onPreviousMonth = onPreviousMonth,
-                    onNextMonth = onNextMonth,
-                    onJumpToToday = onJumpToToday,
-                    onSelectDate = onSelectDate,
-                )
+            if (state.viewMode == CalendarViewMode.MONTH) {
+                item("month_grid") {
+                    MonthCalendarGrid(
+                        month = state.selectedMonth,
+                        today = state.today,
+                        selectedDate = state.selectedDate,
+                        markers = state.dayMarkers,
+                        onPreviousMonth = onPreviousMonth,
+                        onNextMonth = onNextMonth,
+                        onJumpToToday = onJumpToToday,
+                        onSelectDate = onSelectDate,
+                    )
+                }
             }
 
             item("category_filter_row") {
@@ -518,6 +571,201 @@ private fun PartialPermissionBanner(
 }
 
 @Composable
+private fun HorizontalDayStrip(
+    today: LocalDate,
+    selectedMonth: YearMonth,
+    selectedDate: LocalDate?,
+    dateMarkers: Map<LocalDate, CalendarDayMarker>,
+    onJumpToToday: () -> Unit,
+    onSelectDate: (LocalDate?) -> Unit,
+    onVisibleMonthChange: (YearMonth) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val locale = LocalLocale.current.platformLocale
+    val monthFormatter = remember(locale) { DateTimeFormatter.ofPattern("MMMM yyyy", locale) }
+    val stripStart = remember(today) { today.minusDays(CalendarViewModel.STRIP_DAYS_BEFORE) }
+    val days = remember(today) {
+        (-CalendarViewModel.STRIP_DAYS_BEFORE..CalendarViewModel.STRIP_DAYS_AFTER).map { offset ->
+            today.plusDays(offset)
+        }
+    }
+    val todayIndex = CalendarViewModel.STRIP_DAYS_BEFORE.toInt()
+    val focusDate = (
+        selectedDate ?: if (selectedMonth == YearMonth.from(today)) today else selectedMonth.atDay(1)
+        ).coerceIn(stripStart, days.last())
+    val focusIndex = ChronoUnit.DAYS.between(stripStart, focusDate).toInt()
+    val initialFirstIndex = if (focusDate == today || selectedDate != null) {
+        (focusIndex - 1).coerceAtLeast(0)
+    } else {
+        focusIndex
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialFirstIndex)
+    val coroutineScope = rememberCoroutineScope()
+    val displayedMonth by remember(listState, days) {
+        derivedStateOf {
+            val anchorIdx = (listState.firstVisibleItemIndex + 1).coerceAtMost(days.lastIndex)
+            YearMonth.from(days[anchorIdx])
+        }
+    }
+
+    LaunchedEffect(displayedMonth) {
+        onVisibleMonthChange(displayedMonth)
+    }
+
+    Column(
+        modifier = modifier.padding(top = Dimens.SpaceXs, bottom = Dimens.SpaceSm),
+        verticalArrangement = Arrangement.spacedBy(Dimens.SpaceXs),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.SpaceLg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = displayedMonth.atDay(1).format(monthFormatter),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            AssistChip(
+                onClick = {
+                    onJumpToToday()
+                    coroutineScope.launch {
+                        listState.animateScrollToItem((todayIndex - 1).coerceAtLeast(0))
+                    }
+                },
+                label = { Text(stringResource(R.string.calendar_today_chip)) },
+            )
+        }
+
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = Dimens.SpaceLg),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+        ) {
+            items(
+                items = days,
+                key = { it.toEpochDay() },
+            ) { date ->
+                HorizontalDayCell(
+                    date = date,
+                    today = today,
+                    isSelected = selectedDate == date,
+                    marker = dateMarkers[date],
+                    onClick = { onSelectDate(date) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HorizontalDayCell(
+    date: LocalDate,
+    today: LocalDate,
+    isSelected: Boolean,
+    marker: CalendarDayMarker?,
+    onClick: () -> Unit,
+) {
+    val locale = LocalLocale.current.platformLocale
+    val isToday = date == today
+    val isPast = date.isBefore(today)
+    val isMonthStart = date.dayOfMonth == 1
+
+    val bgColor = when {
+        isSelected -> MaterialTheme.colorScheme.primary
+        isToday -> MaterialTheme.colorScheme.primaryContainer
+        isPast -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val dayNumberColor = when {
+        isSelected -> MaterialTheme.colorScheme.onPrimary
+        isToday -> MaterialTheme.colorScheme.onPrimaryContainer
+        isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val topLabelColor = when {
+        isSelected -> MaterialTheme.colorScheme.onPrimary
+        isMonthStart -> MaterialTheme.colorScheme.primary
+        isToday -> MaterialTheme.colorScheme.onPrimaryContainer
+        isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val topLabel = remember(date, locale, isMonthStart) {
+        if (isMonthStart) {
+            date.month.getDisplayName(TextStyle.SHORT, locale)
+        } else {
+            date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .width(52.dp)
+            .height(72.dp)
+            .clip(RoundedCornerShape(Dimens.SpaceMd))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(vertical = Dimens.SpaceXs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        Text(
+            text = topLabel,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (isMonthStart) FontWeight.SemiBold else FontWeight.Normal,
+            color = topLabelColor,
+            maxLines = 1,
+        )
+        Text(
+            text = date.dayOfMonth.toString(),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+            color = dayNumberColor,
+        )
+        Box(
+            modifier = Modifier.height(7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (marker != null && (marker.hasUnscheduled || marker.hasScheduled || marker.hasHoliday)) {
+                val hasPersonal = marker.hasUnscheduled || marker.hasScheduled
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasPersonal) {
+                        val dotColor = when {
+                            isSelected -> MaterialTheme.colorScheme.onPrimary
+                            marker.hasUnscheduled -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.tertiary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(dotColor),
+                        )
+                    }
+                    if (marker.hasHoliday) {
+                        val holidayDotColor = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(holidayDotColor),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MonthCalendarGrid(
     month: YearMonth,
     today: LocalDate,
@@ -653,38 +901,43 @@ private fun DayCell(
             fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
             color = textColor,
         )
-        if (marker != null && (marker.hasUnscheduled || marker.hasScheduled || marker.hasHoliday)) {
-            val hasPersonal = marker.hasUnscheduled || marker.hasScheduled
-            Spacer(Modifier.height(2.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (hasPersonal) {
-                    val dotColor = when {
-                        isSelected -> MaterialTheme.colorScheme.onPrimary
-                        marker.hasUnscheduled -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.tertiary
+        Spacer(Modifier.height(2.dp))
+        Box(
+            modifier = Modifier.height(5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (marker != null && (marker.hasUnscheduled || marker.hasScheduled || marker.hasHoliday)) {
+                val hasPersonal = marker.hasUnscheduled || marker.hasScheduled
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasPersonal) {
+                        val dotColor = when {
+                            isSelected -> MaterialTheme.colorScheme.onPrimary
+                            marker.hasUnscheduled -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.tertiary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(dotColor),
+                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                    )
-                }
-                if (marker.hasHoliday) {
-                    val holidayDotColor = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.secondary
+                    if (marker.hasHoliday) {
+                        val holidayDotColor = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(holidayDotColor),
+                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(holidayDotColor),
-                    )
                 }
             }
         }
@@ -1068,6 +1321,18 @@ private fun ScheduledMessagesPickerDialog(
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun CalendarTabPreview() {
+    CalendarTabPreviewContent(viewMode = CalendarViewMode.HORIZONTAL_DAY)
+}
+
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun CalendarTabMonthPreview() {
+    CalendarTabPreviewContent(viewMode = CalendarViewMode.MONTH)
+}
+
+@Composable
+private fun CalendarTabPreviewContent(viewMode: CalendarViewMode) {
     val today = LocalDate.of(2026, 12, 4)
     val alexBirthday = ImportantDate(
         eventKey = "BIRTHDAY:alex smith:12-06",
@@ -1110,6 +1375,7 @@ private fun CalendarTabPreview() {
             state = CalendarUiState(
                 isLoading = false,
                 today = today,
+                viewMode = viewMode,
                 hasContactsPermission = true,
                 hasCalendarPermission = true,
                 selectedMonth = YearMonth.of(2026, 12),
@@ -1117,6 +1383,11 @@ private fun CalendarTabPreview() {
                     6 to CalendarDayMarker(hasUnscheduled = true, hasScheduled = false),
                     12 to CalendarDayMarker(hasUnscheduled = false, hasScheduled = true),
                     25 to CalendarDayMarker(hasHoliday = true),
+                ),
+                dateMarkers = mapOf(
+                    LocalDate.of(2026, 12, 6) to CalendarDayMarker(hasUnscheduled = true),
+                    LocalDate.of(2026, 12, 12) to CalendarDayMarker(hasScheduled = true),
+                    LocalDate.of(2026, 12, 25) to CalendarDayMarker(hasHoliday = true),
                 ),
                 upcomingHolidays = listOf(holidayItem),
                 totalHolidayCount = 1,

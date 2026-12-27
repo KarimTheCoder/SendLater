@@ -2,6 +2,7 @@ package com.fortitude.sendlater.fakes
 
 import com.fortitude.sendlater.domain.gateway.CalendarPreferences
 import com.fortitude.sendlater.domain.gateway.SystemCapabilities
+import com.fortitude.sendlater.domain.model.CalendarViewMode
 import com.fortitude.sendlater.domain.model.DeviceContactCandidate
 import com.fortitude.sendlater.domain.model.GroupWithMembers
 import com.fortitude.sendlater.domain.model.HiddenDateRule
@@ -127,9 +128,11 @@ class FakeHiddenDatesRepository : HiddenDatesRepository {
 class FakeCalendarPreferences(
     remindersEnabled: Boolean = true,
     holidayRemindersEnabled: Boolean = true,
+    initialViewMode: CalendarViewMode = CalendarViewMode.HORIZONTAL_DAY,
 ) : CalendarPreferences {
     private val enabledFlow = MutableStateFlow(remindersEnabled)
     private val holidayEnabledFlow = MutableStateFlow(holidayRemindersEnabled)
+    private val viewModeFlow = MutableStateFlow(initialViewMode)
     private val markers = linkedSetOf<String>()
 
     override fun observeRemindersEnabled(): Flow<Boolean> = enabledFlow
@@ -142,6 +145,11 @@ class FakeCalendarPreferences(
     override suspend fun isHolidayRemindersEnabled(): Boolean = holidayEnabledFlow.value
     override suspend fun setHolidayRemindersEnabled(enabled: Boolean) {
         holidayEnabledFlow.value = enabled
+    }
+
+    override fun observeCalendarViewMode(): Flow<CalendarViewMode> = viewModeFlow
+    override suspend fun setCalendarViewMode(mode: CalendarViewMode) {
+        viewModeFlow.value = mode
     }
 
     override suspend fun getNotifiedMarkers(): Set<String> = markers.toSet()

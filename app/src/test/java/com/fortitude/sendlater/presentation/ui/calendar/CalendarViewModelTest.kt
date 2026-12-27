@@ -2,6 +2,7 @@ package com.fortitude.sendlater.presentation.ui.calendar
 
 import app.cash.turbine.test
 import app.cash.turbine.turbineScope
+import com.fortitude.sendlater.domain.model.CalendarViewMode
 import com.fortitude.sendlater.domain.model.DateSource
 import com.fortitude.sendlater.domain.model.DetectedRelationship
 import com.fortitude.sendlater.domain.model.ImportantDate
@@ -249,6 +250,79 @@ class CalendarViewModelTest {
 
             states.cancelAndIgnoreRemainingEvents()
             events.cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `viewMode defaults to horizontal day, persists changes, and restores across instances`() = runTest {
+        val vm = createViewModel()
+        vm.uiState.test {
+            val initial = expectMostRecentItem()
+            assertEquals(CalendarViewMode.HORIZONTAL_DAY, initial.viewMode)
+
+            vm.setViewMode(CalendarViewMode.MONTH)
+            val switched = expectMostRecentItem()
+            assertEquals(CalendarViewMode.MONTH, switched.viewMode)
+        }
+
+        val recreated = createViewModel()
+        recreated.uiState.test {
+            assertEquals(CalendarViewMode.MONTH, expectMostRecentItem().viewMode)
+        }
+    }
+
+    @Test
+    fun `setVisibleMonth syncs selectedMonth and dayMarkers, and jumpToToday resets month and selection`() = runTest {
+        val vm = createViewModel()
+        vm.uiState.test {
+            expectMostRecentItem()
+
+            vm.selectDate(LocalDate.of(2026, 12, 6))
+            val selected = expectMostRecentItem()
+            assertEquals(LocalDate.of(2026, 12, 6), selected.selectedDate)
+
+            vm.setVisibleMonth(YearMonth.of(2027, 1))
+            val synced = expectMostRecentItem()
+            assertEquals(YearMonth.of(2027, 1), synced.selectedMonth)
+            assertNotNull(synced.dayMarkers[15])
+
+            vm.jumpToToday()
+            val reset = expectMostRecentItem()
+            assertEquals(YearMonth.of(2026, 12), reset.selectedMonth)
+            assertNull(reset.selectedDate)
+        }
+    }
+
+    @Test
+    fun `dateMarkers covers strip range for recurring and holiday dates and respects filters`() = runTest {
+        val christmas = ImportantDate(
+            eventKey = "HOLIDAY:christmas day",
+            title = "Christmas Day",
+            personName = "Christmas Day",
+            occasion = OccasionType.HOLIDAY,
+            month = 12,
+            dayOfMonth = 25,
+            source = DateSource.CALENDAR,
+            exactDate = LocalDate.of(2026, 12, 25),
+        )
+        datesRepo.dates = listOf(alex, saraMultiPhone, christmas)
+
+        val vm = createViewModel()
+        vm.uiState.test {
+            val allState = expectMostRecentItem()
+            assertTrue(allState.dateMarkers[LocalDate.of(2026, 12, 6)]?.hasUnscheduled == true)
+            assertTrue(allState.dateMarkers[LocalDate.of(2027, 1, 15)]?.hasUnscheduled == true)
+            assertTrue(allState.dateMarkers[LocalDate.of(2026, 12, 25)]?.hasHoliday == true)
+
+            vm.selectFilter(CalendarFilter.HOLIDAYS)
+            val holidaysOnly = expectMostRecentItem()
+            assertNull(holidaysOnly.dateMarkers[LocalDate.of(2026, 12, 6)])
+            assertTrue(holidaysOnly.dateMarkers[LocalDate.of(2026, 12, 25)]?.hasHoliday == true)
+
+            vm.selectFilter(CalendarFilter.PERSONAL)
+            val personalOnly = expectMostRecentItem()
+            assertTrue(personalOnly.dateMarkers[LocalDate.of(2026, 12, 6)]?.hasUnscheduled == true)
+            assertNull(personalOnly.dateMarkers[LocalDate.of(2026, 12, 25)])
         }
     }
 }

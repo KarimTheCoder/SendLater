@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fortitude.sendlater.domain.gateway.CalendarPreferences
 import com.fortitude.sendlater.domain.gateway.SystemCapabilities
+import com.fortitude.sendlater.domain.model.CalendarViewMode
 import com.fortitude.sendlater.domain.model.GroupSuggestion
 import com.fortitude.sendlater.domain.model.GroupWithMembers
 import com.fortitude.sendlater.domain.model.ImportantDate
@@ -92,6 +93,7 @@ data class CalendarDayMarker(
 data class CalendarUiState(
     val isLoading: Boolean = true,
     val today: LocalDate = LocalDate.now(),
+    val viewMode: CalendarViewMode = CalendarViewMode.HORIZONTAL_DAY,
     val hasContactsPermission: Boolean = false,
     val hasCalendarPermission: Boolean = false,
     val selectedMonth: YearMonth = YearMonth.now(),
@@ -99,6 +101,7 @@ data class CalendarUiState(
     val selectedFilter: CalendarFilter = CalendarFilter.ALL,
     val showHidden: Boolean = false,
     val dayMarkers: Map<Int, CalendarDayMarker> = emptyMap(),
+    val dateMarkers: Map<LocalDate, CalendarDayMarker> = emptyMap(),
     val upcomingHolidays: List<UpcomingImportantDate> = emptyList(),
     val totalHolidayCount: Int = 0,
     val visibleEvents: List<UpcomingImportantDate> = emptyList(),
@@ -131,6 +134,11 @@ class CalendarViewModel @Inject constructor(
 
     private val deviceDates = MutableStateFlow<List<ImportantDate>>(emptyList())
     private val controls = MutableStateFlow(initialControls())
+    private val viewControls = combine(
+        controls,
+        calendarPreferences.observeCalendarViewMode(),
+        ::Pair,
+    )
 
     private val _events = MutableSharedFlow<CalendarEvent>()
     val events: SharedFlow<CalendarEvent> = _events.asSharedFlow()
@@ -148,8 +156,8 @@ class CalendarViewModel @Inject constructor(
         hiddenDatesRepository.observeAll(),
         deviceDates,
         relationContext,
-        controls,
-    ) { messages, hiddenRules, dates, relCtx, ctrl ->
+        viewControls,
+    ) { messages, hiddenRules, dates, relCtx, (ctrl, viewMode) ->
         val today = time.now().atZone(time.zone()).toLocalDate()
         val allUpcoming = buildUpcoming(
             dates = dates,
@@ -178,6 +186,11 @@ class CalendarViewModel @Inject constructor(
         }
 
         val markers = computeMonthMarkers(filterApplied, ctrl.selectedMonth)
+        val dateMarkers = computeDateMarkers(
+            events = filterApplied,
+            startDate = today.minusDays(STRIP_DAYS_BEFORE),
+            endDate = today.plusDays(STRIP_DAYS_AFTER),
+        )
         val filtered = ctrl.selectedDate?.let { picked ->
             val pickedYm = YearMonth.from(picked)
             filterApplied.filter { item ->
@@ -193,6 +206,7 @@ class CalendarViewModel @Inject constructor(
         CalendarUiState(
             isLoading = !ctrl.hasLoadedOnce && ctrl.isRefreshing,
             today = today,
+            viewMode = viewMode,
             hasContactsPermission = ctrl.hasContactsPermission,
             hasCalendarPermission = ctrl.hasCalendarPermission,
             selectedMonth = ctrl.selectedMonth,
@@ -200,6 +214,7 @@ class CalendarViewModel @Inject constructor(
             selectedFilter = ctrl.selectedFilter,
             showHidden = ctrl.showHidden,
             dayMarkers = markers,
+            dateMarkers = dateMarkers,
             upcomingHolidays = upcomingHolidays,
             totalHolidayCount = totalHolidayCount,
             visibleEvents = filtered,
@@ -267,6 +282,18 @@ class CalendarViewModel @Inject constructor(
 
     fun nextMonth() {
         controls.update { it.copy(selectedMonth = it.selectedMonth.plusMonths(1)) }
+    }
+
+    fun setVisibleMonth(month: YearMonth) {
+        controls.update { ctrl ->
+            if (ctrl.selectedMonth == month) ctrl else ctrl.copy(selectedMonth = month)
+        }
+    }
+
+    fun setViewMode(mode: CalendarViewMode) {
+        viewModelScope.launch {
+            calendarPreferences.setCalendarViewMode(mode)
+        }
     }
 
     fun jumpToToday() {
@@ -414,8 +441,48 @@ class CalendarViewModel @Inject constructor(
         return result
     }
 
-    private companion object {
-        const val UPCOMING_HOLIDAY_WINDOW_DAYS = 60L
-        const val MAX_UPCOMING_HOLIDAYS_BANNER = 3
+    private fun computeDateMarkers(
+        events: List<UpcomingImportantDate>,
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): Map<LocalDate, CalendarDayMarker> {
+        val result = hashMapOf<LocalDate, CalendarDayMarker>()
+        for (item in events) {
+            if (item.date.exactDate != null) {
+                val occ = item.nextOccurrence
+                if (!occ.isBefore(startDate) && !occ.isAfter(endDate)) {
+                    mergeDateMarker(result, occ, item)
+                }
+            } else {
+                for (year in startDate.year..endDate.year) {
+                    val maxDay = YearMonth.of(year, item.date.month).lengthOfMonth()
+                    val candidate = LocalDate.of(year, item.date.month, minOf(item.date.dayOfMonth, maxDay))
+                    if (!candidate.isBefore(startDate) && !candidate.isAfter(endDate)) {
+                        mergeDateMarker(result, candidate, item)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun mergeDateMarker(
+        result: MutableMap<LocalDate, CalendarDayMarker>,
+        date: LocalDate,
+        item: UpcomingImportantDate,
+    ) {
+        val prev = result[date]
+        result[date] = CalendarDayMarker(
+            hasUnscheduled = (prev?.hasUnscheduled == true) || (!item.isHoliday && !item.isScheduled),
+            hasScheduled = (prev?.hasScheduled == true) || (!item.isHoliday && item.isScheduled),
+            hasHoliday = (prev?.hasHoliday == true) || item.isHoliday,
+        )
+    }
+
+    companion object {
+        const val STRIP_DAYS_BEFORE = 14L
+        const val STRIP_DAYS_AFTER = 365L
+        private const val UPCOMING_HOLIDAY_WINDOW_DAYS = 60L
+        private const val MAX_UPCOMING_HOLIDAYS_BANNER = 3
     }
 }

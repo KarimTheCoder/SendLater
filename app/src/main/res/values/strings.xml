@@ -270,6 +270,8 @@
     <string name="calendar_today_chip">Today</string>
     <string name="calendar_prev_month_cd">Previous month</string>
     <string name="calendar_next_month_cd">Next month</string>
+    <string name="calendar_view_horizontal_cd">Horizontal day view</string>
+    <string name="calendar_view_month_cd">Monthly view</string>
     <string name="calendar_clear_date_filter">Show all upcoming</string>
     <string name="calendar_show_hidden">Show hidden</string>
     <string name="calendar_hide_year">Hide for %1$d</string>
